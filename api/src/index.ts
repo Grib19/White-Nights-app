@@ -5981,6 +5981,54 @@ async function deleteRatingEvent(request: Request, env: Env, id: number): Promis
   return json({ ok: true });
 }
 
+// ---------- Казна отряда ----------
+async function listTreasury(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT t.id, t.date, t.type, t.amount, t.title, t.comment, t.created_at, u.full_name AS author
+         FROM treasury_ops t JOIN users u ON u.id = t.created_by
+        ORDER BY t.date DESC, t.id DESC LIMIT 200`,
+    ).all()
+  ).results;
+  let income = 0;
+  let expense = 0;
+  for (const row of rows as { type: string; amount: number }[]) {
+    if (row.type === "income") income += row.amount;
+    else expense += row.amount;
+  }
+  return json({ ops: rows, income, expense, balance: income - expense });
+}
+
+async function addTreasury(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const type = body.type === "expense" ? "expense" : "income";
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  const title = str(body.title, 200);
+  const comment = str(body.comment, 500);
+  const date = str(body.date, 10) || new Date().toISOString().slice(0, 10);
+  if (!Number.isFinite(amount) || amount <= 0) return json({ error: "Укажите сумму больше нуля" }, 400);
+  if (!title) return json({ error: "Укажите назначение" }, 400);
+  await env.DB.prepare(
+    "INSERT INTO treasury_ops (date, type, amount, title, comment, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(date, type, amount, title, comment, me.id)
+    .run();
+  await logAdmin(env, me.id, "treasury", `${type} ${amount}: ${title}`);
+  return json({ ok: true });
+}
+
+async function deleteTreasury(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM treasury_ops WHERE id = ?").bind(id).run();
+  await logAdmin(env, me.id, "treasury", `Удалена операция ${id}`);
+  return json({ ok: true });
+}
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -6335,6 +6383,10 @@ export default {
       if (method === "GET" && ratingEventMatch) return await getRatingEvent(request, env, Number(ratingEventMatch[1]));
       if (method === "PUT" && ratingEventMatch) return await updateRatingEvent(request, env, Number(ratingEventMatch[1]));
       if (method === "DELETE" && ratingEventMatch) return await deleteRatingEvent(request, env, Number(ratingEventMatch[1]));
+      if (method === "GET" && path === "/api/treasury") return await listTreasury(request, env);
+      if (method === "POST" && path === "/api/treasury") return await addTreasury(request, env);
+      const treasuryMatch = path.match(/^\/api\/treasury\/(\d+)$/);
+      if (method === "DELETE" && treasuryMatch) return await deleteTreasury(request, env, Number(treasuryMatch[1]));
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)
