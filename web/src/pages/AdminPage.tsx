@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { User, request, roleLabel } from "../api";
 import { button, card, colors, input, tabButton } from "../styles";
+import { UsersPanel } from "./UsersPanel";
 
 interface PanelUser {
   id: number;
@@ -107,74 +108,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
       {note && <p style={{ color: colors.yellow }}>{note}</p>}
       {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
 
-      {tab === "users" && (
-        <div>
-          {data.users.map((u) => (
-            <div key={u.id} style={{ ...card, marginBottom: 8, padding: 12 }}>
-              <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <b>{u.full_name}</b>
-                  {u.is_admin && <span style={{ color: "#34d399", fontSize: 12 }}> · админ</span>}
-                  <div style={{ color: colors.gray, fontSize: 13 }}>{u.email}</div>
-                  <div style={{ color: colors.gray, fontSize: 13 }}>{u.status}</div>
-                </div>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  Роль
-                  <select
-                    style={{ ...input, marginBottom: 0, width: 170 }}
-                    value={u.role}
-                    onChange={(e) => void act(`/api/admin/users/${u.id}/role`, "POST", { role: e.target.value }, `Роль ${u.full_name} изменена`)}
-                  >
-                    {data.roles.map((r) => (
-                      <option key={r} value={r}>
-                        {roleLabel(r)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  {u.status !== "approved" && (
-                    <button
-                      type="button"
-                      style={{ ...tabButton(false), padding: "6px 10px" }}
-                      onClick={() => void act(`/api/admin/users/${u.id}/status`, "POST", { status: "approved" }, `${u.full_name}: доступ открыт`)}
-                    >
-                      Подтвердить
-                    </button>
-                  )}
-                  {u.status === "approved" && !u.is_admin && (
-                    <button
-                      type="button"
-                      style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }}
-                      onClick={() => {
-                        if (window.confirm(`Заблокировать ${u.full_name}?`)) {
-                          void act(`/api/admin/users/${u.id}/status`, "POST", { status: "rejected" }, `${u.full_name}: доступ закрыт`);
-                        }
-                      }}
-                    >
-                      Заблокировать
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    style={{ ...tabButton(false), padding: "6px 10px" }}
-                    onClick={() => {
-                      if (window.confirm(`Сбросить пароль ${u.full_name}? Все его сеансы завершатся.`)) {
-                        request(`/api/admin/users/${u.id}/password`, "POST").then(({ status, data: d }) => {
-                          if (status === 200) setNote(`Новый пароль для ${u.full_name}: ${d.password}`);
-                          else setErr(d.error ?? "Не получилось");
-                        });
-                      }
-                    }}
-                  >
-                    Сбросить пароль
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {tab === "users" && <UsersPanel />}
 
       {tab === "matrix" && (
         <div style={{ ...card, overflowX: "auto" }}>

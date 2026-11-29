@@ -4339,6 +4339,93 @@ async function adminSetPermission(request: Request, env: Env): Promise<Response>
   return json({ ok: true });
 }
 
+// ---------- Участники и роли (комсостав) ----------
+// Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
+
+async function committeeActor(request: Request, env: Env): Promise<UserRow | null> {
+  const user = await approvedUser(request, env);
+  if (!user) return null;
+  if (isAdminUser(env, user)) return user;
+  return (await allowed(env, user, "users_approve")) ? user : null;
+}
+
+async function committeeUsers(request: Request, env: Env): Promise<Response> {
+  const me = await committeeActor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id").all<UserRow>()
+  ).results;
+  return json({
+    users: rows.map((u) => ({
+      id: u.id,
+      email: u.email,
+      phone: u.phone,
+      full_name: u.full_name,
+      role: u.role,
+      status: u.status,
+      created_at: u.created_at,
+      is_admin: isAdminUser(env, u),
+    })),
+    roles: ROLES,
+  });
+}
+
+async function committeeSetRole(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await committeeActor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const role = typeof body.role === "string" ? (body.role as Role) : null;
+  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
+  const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ?")
+    .bind(id)
+    .first<{ id: number; full_name: string; role: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (target.id === me.id) return json({ error: "Свою роль менять нельзя" }, 403);
+  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "Аккаунт администратора менять нельзя" }, 403);
+  const seniorAllowed = isAdminUser(env, me) || me.role === "commander" || me.role === "commissar";
+  if (SENIOR_ROLES.includes(role) && !seniorAllowed) {
+    return json({ error: "Назначать эту роль могут только командир или комиссар" }, 403);
+  }
+  await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, id).run();
+  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} → ${role}`);
+  return json({ ok: true });
+}
+
+async function committeeSetStatus(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await committeeActor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const status = body.status === "approved" ? "approved" : body.status === "rejected" ? "rejected" : null;
+  if (!status) return json({ error: "Неверный статус" }, 400);
+  const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?")
+    .bind(id)
+    .first<{ id: number; full_name: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (target.id === me.id) return json({ error: "Нельзя заблокировать самого себя" }, 400);
+  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "Аккаунт администратора менять нельзя" }, 403);
+  await env.DB.prepare("UPDATE users SET status = ? WHERE id = ?").bind(status, id).run();
+  await logAdmin(env, me.id, "status", `${target.full_name}: ${status}`);
+  return json({ ok: true });
+}
+
+async function committeeResetPassword(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await committeeActor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?")
+    .bind(id)
+    .first<{ id: number; full_name: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (target.id === Number(env.ADMIN_USER_ID) && target.id !== me.id) {
+    return json({ error: "Пароль администратора может сбросить только он сам" }, 403);
+  }
+  const password = randomToken(9);
+  const { hash, salt } = await hashPassword(password);
+  await env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, id).run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  await logAdmin(env, me.id, "password", `${target.full_name}: пароль сброшен`);
+  return json({ ok: true, password });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -4526,6 +4613,15 @@ export default {
         if (adminUserMatch[2] === "role") return await adminSetRole(request, env, targetId);
         if (adminUserMatch[2] === "status") return await adminSetStatus(request, env, targetId);
         return await adminResetPassword(request, env, targetId);
+      }
+
+      if (method === "GET" && path === "/api/committee/users") return await committeeUsers(request, env);
+      const committeeUserMatch = path.match(/^\/api\/committee\/users\/(\d+)\/(role|status|password)$/);
+      if (committeeUserMatch && method === "POST") {
+        const targetId = Number(committeeUserMatch[1]);
+        if (committeeUserMatch[2] === "role") return await committeeSetRole(request, env, targetId);
+        if (committeeUserMatch[2] === "status") return await committeeSetStatus(request, env, targetId);
+        return await committeeResetPassword(request, env, targetId);
       }
 
       return json({ error: "Не найдено" }, 404);

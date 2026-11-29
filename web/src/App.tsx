@@ -11,6 +11,7 @@ import { ChatsPage } from "./pages/ChatsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { GalleryPage } from "./pages/GalleryPage";
 import { AdminPage } from "./pages/AdminPage";
+import { UsersPanel } from "./pages/UsersPanel";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
@@ -244,6 +245,8 @@ function CommitteePage() {
       ))}
       {message && <p>{message}</p>}
       <ImportantAccess />
+      <h3>Участники и роли</h3>
+      <UsersPanel />
     </section>
   );
 }
