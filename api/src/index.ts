@@ -4473,6 +4473,9 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
       tasksDone: await top(
         "SELECT u.full_name AS name, COUNT(*) AS n FROM tasks t JOIN users u ON u.id = t.assignee_id WHERE t.status = 'done' GROUP BY t.assignee_id ORDER BY n DESC LIMIT 5",
       ),
+      reactions: await top(
+        "SELECT emoji AS name, COUNT(*) AS n FROM reactions GROUP BY emoji ORDER BY n DESC LIMIT 20",
+      ),
     },
   });
 }

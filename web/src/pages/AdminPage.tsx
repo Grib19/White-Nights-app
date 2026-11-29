@@ -44,6 +44,7 @@ interface StatCard {
   text: string;
   series?: string;
   rows?: string;
+  rowsTitle?: string;
 }
 
 // Панель администратора: доступна только аккаунту из ADMIN_USER_ID
@@ -118,7 +119,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
     { key: "albums", title: "Альбомы", value: s.albums ?? 0, text: "Альбомы галереи" },
     { key: "photos", title: "Фото", value: s.photos ?? 0, text: "Фотографии в галерее", series: "photos" },
     { key: "songs", title: "Песни", value: s.songs ?? 0, text: "Аудио в разделе «Музыка»" },
-    { key: "reactions", title: "Реакции", value: s.reactions ?? 0, text: "Эмодзи на постах и сообщениях" },
+    { key: "reactions", title: "Реакции", value: s.reactions ?? 0, text: "Эмодзи на постах и сообщениях", rows: "reactions", rowsTitle: "Популярность реакций" },
     { key: "votes", title: "Голоса в опросах", value: s.votes ?? 0, text: "Всего голосов" },
     { key: "subtasks", title: "Подпункты задач", value: s.subtasks ?? 0, text: "Пункты внутри задач" },
     { key: "taskComments", title: "Комментарии к задачам", value: s.taskComments ?? 0, text: "Обсуждения задач" },
@@ -254,19 +255,13 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 <BarChart series={statsData.series[detail.series]} />
               </>
             )}
-            {detail.rows && statsData?.top[detail.rows] && (
-              <>
-                <div style={{ color: colors.gray, fontSize: 13, margin: "10px 0 4px" }}>Топ участников</div>
-                {statsData.top[detail.rows].length === 0 && <div style={{ color: colors.gray }}>Пока нет данных.</div>}
-                {statsData.top[detail.rows].map((r, i) => (
-                  <div key={r.name} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: `1px solid ${colors.field}` }}>
-                    <span>
-                      {i + 1}. {r.name}
-                    </span>
-                    <b>{r.n}</b>
-                  </div>
-                ))}
-              </>
+            {detail.rows && statsData && statsData.top[detail.rows] && (
+              <TopRows
+                title={detail.rowsTitle ?? "Топ участников"}
+                rows={statsData.top[detail.rows]}
+                total={detail.value}
+                percent={detail.rows === "reactions"}
+              />
             )}
           </div>
         </div>
@@ -419,5 +414,45 @@ function BarChart({ series }: { series: { date: string; n: number }[] }) {
         <span style={{ color: "#facc15" }}>жёлтый столбик — сегодня</span>
       </div>
     </div>
+  );
+}
+
+// Список с полосками: топ участников или популярность реакций
+function TopRows({
+  title,
+  rows,
+  total,
+  percent,
+}: {
+  title: string;
+  rows: { name: string; n: number }[];
+  total: number;
+  percent?: boolean;
+}) {
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return (
+    <>
+      <div style={{ color: colors.gray, fontSize: 13, margin: "10px 0 4px" }}>{title}</div>
+      {rows.length === 0 && <div style={{ color: colors.gray }}>Пока нет данных.</div>}
+      {rows.map((r, i) => {
+        const pct = total > 0 ? Math.round((r.n / total) * 100) : 0;
+        return (
+          <div key={r.name} style={{ padding: "5px 0", borderBottom: `1px solid ${colors.field}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
+              <span>
+                {i + 1}. {r.name}
+              </span>
+              <b>
+                {r.n}
+                {percent && total > 0 ? ` · ${pct}%` : ""}
+              </b>
+            </div>
+            <div style={{ height: 6, background: colors.field, borderRadius: 3, marginTop: 3 }}>
+              <div style={{ width: `${(r.n / max) * 100}%`, height: "100%", background: "#34d399", borderRadius: 3 }} />
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
