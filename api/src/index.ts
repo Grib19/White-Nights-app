@@ -5511,7 +5511,7 @@ async function viewerFlags(env: Env, user: UserRow): Promise<Record<string, stri
 }
 
 async function currentVersion(env: Env): Promise<string> {
-  return appSetting(env, "app_version", "0.7");
+  return appSetting(env, "app_version", "0.6.5");
 }
 
 async function nextVersion(env: Env): Promise<string> {
@@ -6059,7 +6059,7 @@ async function deleteTreasury(request: Request, env: Env, id: number): Promise<R
 }
 
 async function publicVersion(env: Env): Promise<Response> {
-  return json({ version: await appSetting(env, "app_version", "0.7") });
+  return json({ version: await appSetting(env, "app_version", "0.6.5") });
 }
 
 

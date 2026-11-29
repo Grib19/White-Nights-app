@@ -113,6 +113,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [flagUsers, setFlagUsers] = useState<{ id: number; full_name: string; role: string }[]>([]);
   const [releases, setReleases] = useState<{ id: number; version: string; title: string; notes: string; flags: string; created_at: string }[]>([]);
   const [releaseDetail, setReleaseDetail] = useState<{ id: number; version: string; title: string; notes: string; flags: string; created_at: string } | null>(null);
+  const publishedFlags = flags.filter((f) => f.state === "published");
   const [newFlagId, setNewFlagId] = useState("");
   const [newFlagTitle, setNewFlagTitle] = useState("");
   const [publishTitle, setPublishTitle] = useState("");
@@ -1100,7 +1101,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
             <p style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
               «Выключено» — не видит никто; «Тестирование» — только ты и отмеченные тестировщики; «Опубликовано» — все.
             </p>
-            {flags.map((f) => (
+            {flags.filter((f) => f.state !== "published").map((f) => (
               <div key={f.id} style={{ borderTop: `1px solid ${colors.field}`, padding: "8px 0" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <div>
@@ -1148,6 +1149,33 @@ export function AdminPage({ viewer }: { viewer: User }) {
             ))}
           </div>
 
+          {publishedFlags.length > 0 && (
+            <div style={{ ...card }}>
+              <b>Опубликованные</b>
+              <p style={{ color: colors.gray, fontSize: 13, marginTop: 2 }}>
+                Эти функции уже на сайте, поэтому в тестировании их нет.
+              </p>
+              {publishedFlags.map((f) => (
+                <div key={f.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0", fontSize: 13 }}>
+                  <span>
+                    {f.title} <span style={{ color: colors.gray }}>({f.id})</span>
+                  </span>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() =>
+                      request(`/api/admin/flags/${f.id}`, "PUT", { state: "testing" }).then(({ status }) => {
+                        if (status === 200) void loadTesting();
+                      })
+                    }
+                  >
+                    Вернуть в тестирование
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div style={{ ...card }}>
             <b>Опубликовать новую версию</b>
             <div style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
@@ -1160,7 +1188,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
 
             <div style={{ marginTop: 10, color: colors.gray, fontSize: 13 }}>Функции в этой версии:</div>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 4 }}>
-              {flags.map((f) => (
+              {flags.filter((f) => f.state !== "published").map((f) => (
                 <label key={f.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13 }}>
                   <input
                     type="checkbox"
