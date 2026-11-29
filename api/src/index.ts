@@ -5565,8 +5565,8 @@ async function adminPublishRelease(request: Request, env: Env): Promise<Response
   for (const flagId of flagIds) {
     await env.DB.prepare("UPDATE feature_flags SET state = 'published' WHERE id = ?").bind(flagId).run();
   }
-  await env.DB.prepare("INSERT INTO releases (version, title, notes) VALUES (?, ?, ?)")
-    .bind(version, title, JSON.stringify(notes))
+  await env.DB.prepare("INSERT INTO releases (version, title, notes, flags) VALUES (?, ?, ?, ?)")
+    .bind(version, title, JSON.stringify(notes), JSON.stringify(flagIds))
     .run();
   await logAdmin(env, me.id, "release", `${version}: ${title}`);
   return json({ ok: true, version });
@@ -5575,7 +5575,7 @@ async function adminPublishRelease(request: Request, env: Env): Promise<Response
 async function adminReleases(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
-  const rows = await env.DB.prepare("SELECT id, version, title, notes, created_at FROM releases ORDER BY id DESC LIMIT 100").all();
+  const rows = await env.DB.prepare("SELECT id, version, title, notes, flags, created_at FROM releases ORDER BY id DESC LIMIT 100").all();
   return json({ releases: rows.results });
 }
 

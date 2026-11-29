@@ -110,7 +110,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [flags, setFlags] = useState<{ id: string; title: string; state: string; created_at: string }[]>([]);
   const [flagTesters, setFlagTesters] = useState<{ flag_id: string; user_id: number }[]>([]);
   const [flagUsers, setFlagUsers] = useState<{ id: number; full_name: string; role: string }[]>([]);
-  const [releases, setReleases] = useState<{ id: number; version: string; title: string; notes: string; created_at: string }[]>([]);
+  const [releases, setReleases] = useState<{ id: number; version: string; title: string; notes: string; flags: string; created_at: string }[]>([]);
+  const [releaseDetail, setReleaseDetail] = useState<{ id: number; version: string; title: string; notes: string; flags: string; created_at: string } | null>(null);
   const [newFlagId, setNewFlagId] = useState("");
   const [newFlagTitle, setNewFlagTitle] = useState("");
   const [publishTitle, setPublishTitle] = useState("");
@@ -958,6 +959,48 @@ export function AdminPage({ viewer }: { viewer: User }) {
         </div>
       )}
 
+      {releaseDetail && (
+        <div
+          onClick={() => setReleaseDetail(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 70 }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ ...card, marginBottom: 0, width: "min(640px, 100%)", maxHeight: "85vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+              <b style={{ fontSize: 18 }}>Версия {releaseDetail.version}</b>
+              <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setReleaseDetail(null)}>
+                Закрыть
+              </button>
+            </div>
+            <div style={{ fontSize: 14, marginTop: 2 }}>{releaseDetail.title}</div>
+            <div style={{ color: colors.gray, fontSize: 13 }}>{whenText(releaseDetail.created_at)}</div>
+
+            <div style={{ marginTop: 10, fontWeight: 700 }}>Что добавлено</div>
+            <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+              {(JSON.parse(releaseDetail.notes || "[]") as { text: string; audience: string }[]).map((n, i) => (
+                <li key={i} style={{ fontSize: 14, marginBottom: 4 }}>
+                  {n.text} {n.audience && n.audience !== "all" ? <span style={{ color: colors.gray }}>({n.audience})</span> : null}
+                </li>
+              ))}
+            </ul>
+
+            <div style={{ marginTop: 10, fontWeight: 700 }}>Функции версии</div>
+            {(() => {
+              const ids = JSON.parse(releaseDetail.flags || "[]") as string[];
+              if (ids.length === 0) return <div style={{ color: colors.gray, fontSize: 14 }}>Флаги не отмечены.</div>;
+              return (
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  {ids.map((id) => (
+                    <li key={id} style={{ fontSize: 14 }}>
+                      {flags.find((f) => f.id === id)?.title ?? id} <span style={{ color: colors.gray }}>({id})</span>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {tab === "tools" && (
         <div style={{ ...card }}>
           <b>Резервная копия</b>
@@ -1169,15 +1212,13 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 notes = [];
               }
               return (
-                <div key={r.id} style={{ borderTop: `1px solid ${colors.field}`, padding: "6px 0" }}>
+                <div
+                  key={r.id}
+                  onClick={() => setReleaseDetail(r)}
+                  style={{ borderTop: `1px solid ${colors.field}`, padding: "6px 0", cursor: "pointer" }}
+                >
                   <b>версия {r.version}</b> · {r.title} <span style={{ color: colors.gray, fontSize: 12 }}>{whenText(r.created_at)}</span>
-                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                    {notes.map((n, i) => (
-                      <li key={i} style={{ fontSize: 13 }}>
-                        {n.text} {n.audience && n.audience !== "all" ? <span style={{ color: colors.gray }}>({n.audience})</span> : null}
-                      </li>
-                    ))}
-                  </ul>
+                  <div style={{ color: colors.blue, fontSize: 12 }}>подробнее →</div>
                 </div>
               );
             })}
