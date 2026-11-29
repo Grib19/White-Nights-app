@@ -142,7 +142,6 @@ export function RatingPage({ viewer }: { viewer: User }) {
     } else setNote(d.error ?? "Не получилось сохранить");
   }
 
-  const maxMonthly = Math.max(1, ...(data?.monthly ?? [1]));
 
   return (
     <section>
@@ -207,11 +206,6 @@ export function RatingPage({ viewer }: { viewer: User }) {
               value={data.best[0] ? data.best[0].name : "—"}
               hint={data.best[0] ? `${data.best[0].points} баллов` : ""}
             />
-          </div>
-
-          <div style={{ ...card }}>
-            <b>Баллы по месяцам за {data.year}</b>
-            <BarChart monthly={data.monthly} max={maxMonthly} />
           </div>
 
           <div style={{ ...card, overflowX: "auto" }}>
