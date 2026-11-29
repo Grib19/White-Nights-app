@@ -163,14 +163,11 @@ export function RatingPage({ viewer }: { viewer: User }) {
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         <select style={{ ...input, width: "auto", marginBottom: 0 }} value={year} onChange={(e) => setYear(Number(e.target.value))}>
-          {[0, 1, 2, 3].map((d) => {
-            const y = now.getFullYear() - d;
-            return (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            );
-          })}
+          {[2026, 2027].map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
         </select>
         {mode === "month" && (
           <select style={{ ...input, width: "auto", marginBottom: 0 }} value={month} onChange={(e) => setMonth(Number(e.target.value))}>
