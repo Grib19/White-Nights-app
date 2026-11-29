@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, loadImage, request, roleLabel } from "../api";
-import { card, input } from "../styles";
+import { button, card, input } from "../styles";
 
 interface Member {
   id: number;
@@ -11,7 +11,7 @@ interface Member {
   photo_id: string | null;
 }
 
-export function MembersPage({ viewer }: { viewer: User }) {
+export function MembersPage({ viewer, onOpenChat }: { viewer: User; onOpenChat: (chatId: number) => void }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
@@ -21,7 +21,7 @@ export function MembersPage({ viewer }: { viewer: User }) {
   }, []);
 
   if (openId !== null) {
-    return <MemberCard id={openId} viewer={viewer} onBack={() => setOpenId(null)} />;
+    return <MemberCard id={openId} viewer={viewer} onBack={() => setOpenId(null)} onOpenChat={onOpenChat} />;
   }
 
   const q = query.trim().toLowerCase();
@@ -66,7 +66,17 @@ function Avatar({ photoId, size = 48 }: { photoId: string | null; size?: number 
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function MemberCard({ id, viewer, onBack }: { id: number; viewer: User; onBack: () => void }) {
+function MemberCard({
+  id,
+  viewer,
+  onBack,
+  onOpenChat,
+}: {
+  id: number;
+  viewer: User;
+  onBack: () => void;
+  onOpenChat: (chatId: number) => void;
+}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [profile, setProfile] = useState<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,6 +100,16 @@ function MemberCard({ id, viewer, onBack }: { id: number; viewer: User; onBack: 
     <section>
       <button onClick={onBack} style={{ marginBottom: 12, background: "none", border: "none", color: "#94C0D9", fontSize: 16, textDecoration: "underline", cursor: "pointer" }}>
         ← Назад к списку
+      </button>
+      <button
+        type="button"
+        style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 12 }}
+        onClick={async () => {
+          const { status, data } = await request("/api/chats", "POST", { kind: "personal", user_id: id });
+          if (status === 200 || status === 201) onOpenChat(data.id);
+        }}
+      >
+        Написать сообщение
       </button>
       {error && <p>{error}</p>}
       {profile && (

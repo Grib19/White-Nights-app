@@ -266,7 +266,7 @@ function previewOf(chat: ChatItem): string {
   return chat.last_body ?? "Нет сообщений";
 }
 
-export function ChatsPage({ viewer }: { viewer: User }) {
+export function ChatsPage({ viewer, initialChatId = null }: { viewer: User; initialChatId?: number | null }) {
   const [chats, setChats] = useState<ChatItem[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -282,6 +282,10 @@ export function ChatsPage({ viewer }: { viewer: User }) {
   const [liveCall, setLiveCall] = useState<{ chat_id: number; call_id: number; video: boolean; from_name: string } | null>(null);
   // Запрос на присоединение из баннера: передаём открытому ChatView
   const [pendingJoin, setPendingJoin] = useState<{ chat_id: number; call_id: number; video: boolean } | null>(null);
+
+  useEffect(() => {
+    if (initialChatId) setActiveId(initialChatId);
+  }, [initialChatId]);
 
   useEffect(() => {
     activeRef.current = activeId;

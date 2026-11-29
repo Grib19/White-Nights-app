@@ -27,6 +27,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   // Значок «Задачи» в меню: сколько открытых задач ждут пользователя
   const [taskOpen, setTaskOpen] = useState(0);
+  // Чат, который нужно открыть после «Написать сообщение»
+  const [openChatId, setOpenChatId] = useState<number | null>(null);
   // Значок «Комсостав» в меню: сколько заявок ждут подтверждения
   const [pendingCount, setPendingCount] = useState(0);
   // Последняя рассылка комсостава
@@ -305,10 +307,16 @@ export function App() {
               </div>
             )}
             {tab === "feed" && <FeedPage viewer={user} />}
-            {tab === "chats" && <ChatsPage viewer={user} />}
+            {tab === "chats" && <ChatsPage viewer={user} initialChatId={openChatId} />}
             {tab === "tasks" && <TasksPage viewer={user} onChanged={refreshBadge} />}
             {tab === "profile" && <ProfilePage user={user} />}
-            {tab === "members" && <MembersPage viewer={user} />}
+            {tab === "members" && <MembersPage
+              viewer={user}
+              onOpenChat={(chatId) => {
+                setOpenChatId(chatId);
+                setTab("chats");
+              }}
+            />}
             {tab === "gallery" && <GalleryPage viewer={user} />}
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
