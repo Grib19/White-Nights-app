@@ -486,6 +486,18 @@ function PhotoCard({
             Удалить
           </button>
         )}
+        <button
+          type="button"
+          onClick={async () => {
+            const reason = window.prompt("Почему жалуетесь на фото?");
+            if (reason === null) return;
+            const { status, data } = await request("/api/reports", "POST", { target_type: "photo", target_id: photo.id, reason });
+            window.alert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");
+          }}
+          style={{ background: "none", border: "none", color: colors.gray, cursor: "pointer", fontSize: 13 }}
+        >
+          Пожаловаться
+        </button>
       </div>
     </div>
   );

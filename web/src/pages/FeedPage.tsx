@@ -543,6 +543,18 @@ function CommentsBlock({ postId, onChanged }: { postId: number; onChanged: () =>
               Удалить
             </button>
           )}
+          <button
+            type="button"
+            onClick={async () => {
+              const reason = window.prompt("Почему жалуетесь на комментарий?");
+              if (reason === null) return;
+              const { status, data } = await request("/api/reports", "POST", { target_type: "comment", target_id: c.id, reason });
+              window.alert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");
+            }}
+            style={{ background: "none", border: "none", color: colors.gray, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 13, marginTop: 4, marginLeft: 8 }}
+          >
+            Пожаловаться
+          </button>
         </div>
       ))}
       <form onSubmit={send} style={{ display: "flex", gap: 8 }}>

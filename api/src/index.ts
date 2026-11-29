@@ -2586,15 +2586,15 @@ async function attachmentName(env: Env, id: string): Promise<string | null> {
 }
 
 // Пуш-уведомления пользователям (текст не передаётся, в браузере показывается общий заголовок)
-async function notifyUsers(env: Env, userIds: number[]): Promise<void> {
+async function notifyUsers(env: Env, userIds: number[], payload?: { title: string; body: string }): Promise<void> {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || userIds.length === 0) return;
   const marks = userIds.map(() => "?").join(",");
   const rows = (
-    await env.DB.prepare(`SELECT id, endpoint FROM push_subscriptions WHERE user_id IN (${marks}) LIMIT ?`)
+    await env.DB.prepare(`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id IN (${marks}) LIMIT ?`)
       .bind(...userIds, PUSH_MAX_SENDS)
-      .all<{ id: number; endpoint: string }>()
+      .all<{ id: number; endpoint: string; p256dh: string; auth: string }>()
   ).results;
-  await Promise.allSettled(rows.map((r) => sendPush(env, r, API_ORIGIN)));
+  await Promise.allSettled(rows.map((r) => sendPush(env, r, API_ORIGIN, payload)));
 }
 
 // Вызывается по расписанию: шлёт напоминания, у которых подошло время
@@ -3608,15 +3608,70 @@ async function vapidAuthorization(env: Env, endpoint: string, origin: string): P
   return `vapid t=${head}.${body}.${bytesToB64url(sig)}, k=${env.VAPID_PUBLIC_KEY}`;
 }
 
-async function sendPush(env: Env, sub: { id: number; endpoint: string }, origin: string): Promise<void> {
+// ---------- Шифрование текста push (RFC 8291, aes128gcm) ----------
+function b64uDecode(s: string): Uint8Array {
+  const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
+  const bin = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
+async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, length: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8);
+  return new Uint8Array(bits);
+}
+
+async function encryptPushPayload(p256dh: string, auth: string, textValue: string): Promise<Uint8Array> {
+  const encoder = new TextEncoder();
+  const uaPublic = b64uDecode(p256dh);
+  const authSecret = b64uDecode(auth);
+  const eph = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, eph.privateKey, 256));
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const authInfo = concatBytes(encoder.encode("WebPush: info\0"), uaPublic, asPublic);
+  const ikm = await hkdf(authSecret, shared, authInfo, 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, encoder.encode("Content-Encoding: nonce\0"), 12);
+  const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const plaintext = concatBytes(encoder.encode(textValue), new Uint8Array([2]));
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, plaintext));
+  const rs = new Uint8Array(4);
+  new DataView(rs.buffer).setUint32(0, 4096);
+  return concatBytes(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
+}
+
+async function sendPush(env: Env, sub: { id: number; endpoint: string; p256dh?: string; auth?: string }, origin: string, payload?: { title: string; body: string }): Promise<void> {
   const auth = await vapidAuthorization(env, sub.endpoint, origin);
   if (!auth) return;
+  const headers: Record<string, string> = { TTL: "86400", Urgency: "normal", Authorization: auth };
+  let body: Uint8Array | undefined;
+  if (payload && sub.p256dh && sub.auth) {
+    try {
+      body = await encryptPushPayload(sub.p256dh, sub.auth, JSON.stringify(payload));
+      headers["Content-Encoding"] = "aes128gcm";
+      headers["Content-Type"] = "application/octet-stream";
+    } catch (e) {
+      console.error("Push encrypt", e);
+    }
+  }
   let res: Response;
   try {
-    res = await fetch(sub.endpoint, {
-      method: "POST",
-      headers: { TTL: "86400", Urgency: "normal", Authorization: auth },
-    });
+    res = await fetch(sub.endpoint, { method: "POST", headers, body });
   } catch (e) {
     console.error("Push send", e);
     return;
@@ -3658,13 +3713,13 @@ async function pushTest(request: Request, env: Env): Promise<Response> {
     return json({ error: "Push-уведомления не настроены на сервере" }, 503);
   }
   const subs = (
-    await env.DB.prepare("SELECT id, endpoint FROM push_subscriptions WHERE user_id = ? LIMIT 20")
+    await env.DB.prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? LIMIT 20")
       .bind(user.id)
       .all<{ id: number; endpoint: string }>()
   ).results;
   if (subs.length === 0) return json({ error: "Нет подписки: включите уведомления в этом браузере" }, 400);
   const origin = new URL(request.url).origin;
-  for (const s of subs) await sendPush(env, s, origin);
+  for (const s of subs) await sendPush(env, s, origin, { title: "Белые Ночи", body: "Проверка уведомлений: всё работает" });
   return json({ ok: true, subscriptions: subs.length });
 }
 
@@ -5008,14 +5063,20 @@ async function adminBackup(request: Request, env: Env): Promise<Response> {
   const all = async (sql: string) => (await env.DB.prepare(sql).all()).results;
   const data = {
     created_at: new Date().toISOString(),
-    users: await all("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id"),
-    posts: await all("SELECT id, author_id, section, body, created_at, hidden FROM posts ORDER BY id"),
+    users: await all(
+      "SELECT id, email, phone, full_name, role, status, created_at, password_hash, password_salt, banned_until, ban_reason FROM users ORDER BY id",
+    ),
+    posts: await all(
+      "SELECT id, author_id, section, body, photo_id, text_position, attachment_id, attachment_name, created_at, hidden FROM posts ORDER BY id",
+    ),
     comments: await all("SELECT id, post_id, author_id, body, created_at FROM comments ORDER BY id"),
-    tasks: await all("SELECT id, title, description, status, creator_id, assignee_id, for_all, created_at FROM tasks ORDER BY id"),
-    albums: await all("SELECT id, title, description, created_at FROM albums ORDER BY id"),
-    photos: await all("SELECT id, album_id, added_by, created_at FROM album_photos ORDER BY id"),
-    songs: await all("SELECT id, title, author, position FROM songs ORDER BY position"),
-    info: await all("SELECT slug, title, body FROM info_docs ORDER BY slug"),
+    tasks: await all(
+      "SELECT id, title, description, due_date, importance, creator_id, assignee_id, assigned_by_committee, attachment_id, attachment_name, status, done_at, created_at, for_all, needs_confirm, confirm_condition, assigned_by_admin FROM tasks ORDER BY id",
+    ),
+    albums: await all("SELECT id, title, description, cover_photo_id, upload_scope, created_by, created_at FROM albums ORDER BY id"),
+    photos: await all("SELECT id, album_id, drive_file_id, mime, name, caption, added_by, created_at FROM album_photos ORDER BY id"),
+    songs: await all("SELECT id, title, author, content_type, position, uploaded_by, created_at FROM songs ORDER BY position"),
+    info: await all("SELECT slug, title, body, sort_order, updated_at, updated_by FROM info_docs ORDER BY slug"),
     settings: await all("SELECT key, value FROM app_settings"),
     permissions: await all("SELECT role, feature, allowed FROM role_permissions"),
   };
@@ -5046,8 +5107,121 @@ async function adminRestore(request: Request, env: Env): Promise<Response> {
     }
   }
   if (Array.isArray(body.info)) {
-    for (const row of body.info as { slug: string; title: string; body: string }[]) {
-      await env.DB.prepare("UPDATE info_docs SET body = ? WHERE slug = ?").bind(String(row.body ?? ""), row.slug).run();
+    for (const row of body.info as { slug: string; title: string; body: string; sort_order?: number; updated_at?: string; updated_by?: number | null }[]) {
+      await env.DB.prepare(
+        `INSERT INTO info_docs (slug, title, body, sort_order, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(slug) DO UPDATE SET title = excluded.title, body = excluded.body, sort_order = excluded.sort_order`,
+      )
+        .bind(row.slug, row.title ?? row.slug, String(row.body ?? ""), row.sort_order ?? 0, row.updated_at ?? new Date().toISOString(), row.updated_by ?? null)
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.users)) {
+    for (const u of body.users as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO users (id, email, phone, full_name, role, status, created_at, password_hash, password_salt, banned_until, ban_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          u.id,
+          u.email,
+          u.phone,
+          u.full_name,
+          u.role,
+          u.status,
+          u.created_at,
+          u.password_hash ?? "",
+          u.password_salt ?? "",
+          u.banned_until ?? null,
+          u.ban_reason ?? null,
+        )
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.posts)) {
+    for (const p of body.posts as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO posts (id, author_id, section, body, photo_id, text_position, attachment_id, attachment_name, created_at, hidden)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(p.id, p.author_id, p.section ?? "posts", p.body ?? "", p.photo_id ?? null, p.text_position ?? "top", p.attachment_id ?? null, p.attachment_name ?? null, p.created_at, p.hidden ?? 0)
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.comments)) {
+    for (const c of body.comments as Record<string, unknown>[]) {
+      await env.DB.prepare("INSERT OR IGNORE INTO comments (id, post_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(c.id, c.post_id, c.author_id, c.body ?? "", c.created_at)
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.tasks)) {
+    for (const t of body.tasks as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO tasks (id, title, description, due_date, importance, creator_id, assignee_id, assigned_by_committee, attachment_id, attachment_name, status, done_at, created_at, for_all, needs_confirm, confirm_condition, assigned_by_admin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          t.id,
+          t.title,
+          t.description ?? "",
+          t.due_date ?? null,
+          t.importance ?? 3,
+          t.creator_id,
+          t.assignee_id,
+          t.assigned_by_committee ?? 0,
+          t.attachment_id ?? null,
+          t.attachment_name ?? null,
+          t.status ?? "open",
+          t.done_at ?? null,
+          t.created_at,
+          t.for_all ?? 0,
+          t.needs_confirm ?? 0,
+          t.confirm_condition ?? null,
+          t.assigned_by_admin ?? 0,
+        )
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.albums)) {
+    for (const a of body.albums as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO albums (id, title, description, cover_photo_id, upload_scope, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(a.id, a.title, a.description ?? "", a.cover_photo_id ?? null, a.upload_scope ?? "managers", a.created_by, a.created_at)
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.photos)) {
+    for (const ph of body.photos as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO album_photos (id, album_id, drive_file_id, mime, name, caption, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(ph.id, ph.album_id, ph.drive_file_id, ph.mime ?? "image/jpeg", ph.name ?? "", ph.caption ?? "", ph.added_by, ph.created_at)
+        .run();
+      restored++;
+    }
+  }
+
+  if (Array.isArray(body.songs)) {
+    for (const s of body.songs as Record<string, unknown>[]) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO songs (id, title, author, content_type, position, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(s.id, s.title, s.author ?? "", s.content_type ?? "audio/mpeg", s.position ?? 0, s.uploaded_by ?? null, s.created_at)
+        .run();
       restored++;
     }
   }
@@ -5084,12 +5258,34 @@ async function createReport(request: Request, env: Env): Promise<Response> {
 async function committeeReports(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
-  const rows = await env.DB.prepare(
-    `SELECT r.id, r.target_type, r.target_id, r.reason, r.status, r.created_at, u.full_name AS reporter
-       FROM reports r JOIN users u ON u.id = r.reporter_id
-      ORDER BY (r.status = 'open') DESC, r.id DESC LIMIT 200`,
-  ).all();
-  return json({ reports: rows.results });
+  const rows = (
+    await env.DB.prepare(
+      `SELECT r.id, r.target_type, r.target_id, r.reason, r.status, r.created_at, u.full_name AS reporter
+         FROM reports r JOIN users u ON u.id = r.reporter_id
+        ORDER BY (r.status = 'open') DESC, r.id DESC LIMIT 100`,
+    ).all<{ id: number; target_type: string; target_id: number }>()
+  ).results;
+  const out = [];
+  for (const r of rows) {
+    let preview = "";
+    try {
+      if (r.target_type === "post") {
+        const t = await env.DB.prepare("SELECT p.body, u.full_name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
+        if (t) preview = `${t.full_name}: ${(t.body || "(без текста)").slice(0, 120)}`;
+      } else if (r.target_type === "comment") {
+        const t = await env.DB.prepare("SELECT c.body, u.full_name FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
+        if (t) preview = `${t.full_name}: ${t.body.slice(0, 120)}`;
+      } else if (r.target_type === "message") {
+        const t = await env.DB.prepare("SELECT m.body, u.full_name FROM messages m JOIN users u ON u.id = m.author_id WHERE m.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
+        if (t) preview = `${t.full_name}: ${(t.body || "(вложение)").slice(0, 120)}`;
+      } else if (r.target_type === "photo") {
+        const t = await env.DB.prepare("SELECT ph.caption, a.title FROM album_photos ph JOIN albums a ON a.id = ph.album_id WHERE ph.id = ?").bind(r.target_id).first<{ caption: string; title: string }>();
+        if (t) preview = `${t.title}: ${(t.caption || "(без подписи)").slice(0, 120)}`;
+      }
+    } catch {}
+    out.push({ ...r, preview });
+  }
+  return json({ reports: out });
 }
 
 async function deleteModerated(env: Env, type: string, id: number): Promise<void> {
@@ -5184,7 +5380,7 @@ async function committeeBroadcast(request: Request, env: Env): Promise<Response>
   await env.DB.prepare("INSERT INTO broadcasts (audience, title, body, created_by) VALUES (?, ?, ?, ?)")
     .bind(audience, title, message, me.id)
     .run();
-  if (ids.length) await notifyUsers(env, ids);
+  if (ids.length) await notifyUsers(env, ids, { title, body: message });
   await logAdmin(env, me.id, "broadcast", `${audience}: ${title}`);
   return json({ ok: true, sent: ids.length });
 }

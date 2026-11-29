@@ -954,11 +954,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
               file.text().then(async (text) => {
                 try {
                   const data = JSON.parse(text);
-                  const res = await request("/api/admin/restore", "POST", {
-                    settings: data.settings,
-                    permissions: data.permissions,
-                    info: data.info,
-                  });
+                  const res = await request("/api/admin/restore", "POST", data);
                   setContentNote(res.status === 200 ? `Восстановлено записей: ${res.data.restored}` : res.data.error ?? "Ошибка");
                 } catch {
                   setContentNote("Файл не похож на резервную копию");

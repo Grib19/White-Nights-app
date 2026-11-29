@@ -324,7 +324,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast">("users");
   const [reports, setReports] = useState<
-    { id: number; target_type: string; target_id: number; reason: string; status: string; created_at: string; reporter: string }[]
+    { id: number; target_type: string; target_id: number; reason: string; status: string; created_at: string; reporter: string; preview?: string }[]
   >([]);
   const [bcAudience, setBcAudience] = useState("all");
   const [bcTitle, setBcTitle] = useState("");
@@ -435,6 +435,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
                 </b>
                 <span style={{ color: colors.gray }}>{r.created_at.replace("T", " ").slice(0, 16)}</span>
               </div>
+              {r.preview && <div style={{ fontSize: 13, color: colors.gray }}>{r.preview}</div>}
               <div style={{ fontSize: 14, margin: "4px 0" }}>{r.reason || "(без причины)"}</div>
               <div style={{ color: colors.gray, fontSize: 13 }}>Пожаловался: {r.reporter}</div>
               {r.status === "open" ? (
