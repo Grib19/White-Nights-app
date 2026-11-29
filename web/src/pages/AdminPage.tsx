@@ -66,6 +66,7 @@ interface AdminSettingsData {
     aiToday: number;
   };
   d1: { size: number; reads: number; writes: number } | null;
+  d1Measure: { size: number; at: string } | null;
   byRole: Record<string, { approved: number; pending: number; rejected: number }>;
   yandex: { connected: boolean; used?: number; total?: number; error?: string };
   last: { user: string | null; post: string | null; message: string | null };
@@ -517,10 +518,16 @@ export function AdminPage({ viewer }: { viewer: User }) {
                     <LimitBar label="База данных (D1)" used={settingsData.d1.size} total={5 * 1024 * 1024 * 1024} />
                     <Row label="Запросы к базе за 24 часа" value={`чтение ${settingsData.d1.reads} · запись ${settingsData.d1.writes}`} />
                   </>
+                ) : settingsData.d1Measure ? (
+                  <>
+                    <LimitBar label="База данных (D1)" used={settingsData.d1Measure.size} total={5 * 1024 * 1024 * 1024} />
+                    <Row label="Последний замер" value={whenText(settingsData.d1Measure.at)} />
+                    <Row label="Как обновить" value="пересчёт снимается скриптом tools/measure-d1.ps1" />
+                  </>
                 ) : (
                   <>
-                    <Row label="База данных (D1)" value="лимит 5 ГБ · нужен CF_API_TOKEN для подсчёта" />
-                    <Row label="Как включить" value="задайте CF_ACCOUNT_ID, CF_API_TOKEN и CF_D1_ID" />
+                    <Row label="База данных (D1)" value="лимит 5 ГБ · размер ещё не замерен" />
+                    <Row label="Как включить" value="запустите tools/measure-d1.ps1 или задайте CF_API_TOKEN" />
                   </>
                 )}
 

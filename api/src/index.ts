@@ -4601,8 +4601,15 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
     }
   }
 
+  // Если токена Cloudflare нет, показываем последний замер, сделанный локально
+  let d1Measure: { size: number; at: string } | null = null;
+  const sizeRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'd1_size'").first<{ value: string }>();
+  const atRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'd1_measured_at'").first<{ value: string }>();
+  if (sizeRow) d1Measure = { size: Number(sizeRow.value) || 0, at: atRow?.value ?? "" };
+
   return json({
     d1,
+    d1Measure,
     server: {
       api: "white-nights-api",
       admin_user_id: env.ADMIN_USER_ID ?? "",
