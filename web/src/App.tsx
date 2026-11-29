@@ -17,7 +17,7 @@ import { UsersPanel } from "./pages/UsersPanel";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
-type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin" | "rating";
+type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin" | "rating" | "memories";
 
 type Pending = User;
 
@@ -190,6 +190,13 @@ export function App() {
       ["gallery", "Галерея"],
       ["info", "Информация"],
     ];
+    if (user.features?.memories) {
+      const galleryIndex = tabList.findIndex(([key]) => key === "gallery");
+      tabList.splice(galleryIndex + 1, 0, [
+        "memories",
+        user.features.memories === "testing" ? "Воспоминание · тест" : "Воспоминание",
+      ]);
+    }
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
     if (user.features?.rating) {
       tabList.push(["rating", user.features.rating === "testing" ? "Статистика · тест" : "Статистика"]);
@@ -323,6 +330,12 @@ export function App() {
               }}
             />}
             {tab === "gallery" && <GalleryPage viewer={user} />}
+            {tab === "memories" && (
+              <section>
+                <h2 style={{ marginTop: 0 }}>Воспоминания</h2>
+                <p style={{ color: colors.gray }}>Раздел пока пустой — скоро здесь появятся воспоминания отряда.</p>
+              </section>
+            )}
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
             {tab === "committee" && isCommittee && <CommitteePage viewer={user} onChanged={refreshPending} />}
