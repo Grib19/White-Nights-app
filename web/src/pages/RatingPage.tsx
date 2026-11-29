@@ -44,8 +44,8 @@ interface PersonData {
   list: { date: string; title: string; attendance: string; activity: number; help: number; rules: number; communication: number; points: number }[];
 }
 
-const MONTHS = ["РЇРЅРІР°СЂСЊ", "Р¤РµРІСЂР°Р»СЊ", "РњР°СЂС‚", "РђРїСЂРµР»СЊ", "РњР°Р№", "РСЋРЅСЊ", "РСЋР»СЊ", "РђРІРіСѓСЃС‚", "РЎРµРЅС‚СЏР±СЂСЊ", "РћРєС‚СЏР±СЂСЊ", "РќРѕСЏР±СЂСЊ", "Р”РµРєР°Р±СЂСЊ"];
-const QUARTERS = ["РЇРЅРІР°СЂСЊвЂ“РђРїСЂРµР»СЊ", "РњР°Р№вЂ“РђРІРіСѓСЃС‚", "РЎРµРЅС‚СЏР±СЂСЊвЂ“Р”РµРєР°Р±СЂСЊ"];
+const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const QUARTERS = ["Январь–Апрель", "Май–Август", "Сентябрь–Декабрь"];
 
 
 
@@ -77,7 +77,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
     if (status === 200) {
       setData(d);
       setErr("");
-    } else setErr(d.error ?? "РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ СЃС‚Р°С‚РёСЃС‚РёРєСѓ");
+    } else setErr(d.error ?? "Не удалось загрузить статистику");
   }
 
   async function loadCommittee() {
@@ -105,7 +105,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
       if (status === 200) {
         setPerson(d);
         setPersonErr("");
-      } else setPersonErr(d.error ?? "РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ");
+      } else setPersonErr(d.error ?? "Не удалось загрузить");
     });
   }, [personId, mode, year, month, quarter]);
 
@@ -134,26 +134,26 @@ export function RatingPage({ viewer }: { viewer: User }) {
       })),
     });
     if (status === 200) {
-      setNote("РЎРѕР±С‹С‚РёРµ СЃРѕС…СЂР°РЅРµРЅРѕ");
+      setNote("Событие сохранено");
       setEventTitle("");
       setRows({});
       setShowForm(false);
       await Promise.all([load(), loadCommittee()]);
-    } else setNote(d.error ?? "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ");
+    } else setNote(d.error ?? "Не получилось сохранить");
   }
 
   const maxMonthly = Math.max(1, ...(data?.monthly ?? [1]));
 
   return (
     <section>
-      <h2 style={{ marginTop: 0 }}>РЎС‚Р°С‚РёСЃС‚РёРєР°</h2>
+      <h2 style={{ marginTop: 0 }}>Статистика</h2>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
         {(
           [
-            ["month", "РњРµСЃСЏС†"],
-            ["quarter", "РљРІР°СЂС‚Р°Р»"],
-            ["year", "Р“РѕРґ"],
+            ["month", "Месяц"],
+            ["quarter", "Квартал"],
+            ["year", "Год"],
           ] as [typeof mode, string][]
         ).map(([key, label]) => (
           <button key={key} type="button" style={tabButton(mode === key)} onClick={() => setMode(key)}>
@@ -199,36 +199,36 @@ export function RatingPage({ viewer }: { viewer: User }) {
       {data && (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
-            <Card title="Р‘Р°Р»Р»С‹ Р·Р° РїРµСЂРёРѕРґ" value={String(data.total)} />
-            <Card title="РЎРѕР±С‹С‚РёР№" value={String(data.events)} />
-            <Card title="РџРѕСЃРµС‰Р°РµРјРѕСЃС‚СЊ" value={`${data.attendance_pct}%`} />
+            <Card title="Баллы за период" value={String(data.total)} />
+            <Card title="Событий" value={String(data.events)} />
+            <Card title="Посещаемость" value={`${data.attendance_pct}%`} />
             <Card
-              title="Р›СѓС‡С€РёР№"
-              value={data.best[0] ? data.best[0].name : "вЂ”"}
-              hint={data.best[0] ? `${data.best[0].points} Р±Р°Р»Р»РѕРІ` : ""}
+              title="Лучший"
+              value={data.best[0] ? data.best[0].name : "—"}
+              hint={data.best[0] ? `${data.best[0].points} баллов` : ""}
             />
           </div>
 
           <div style={{ ...card }}>
-            <b>Р‘Р°Р»Р»С‹ РїРѕ РјРµСЃСЏС†Р°Рј Р·Р° {data.year}</b>
+            <b>Баллы по месяцам за {data.year}</b>
             <BarChart monthly={data.monthly} max={maxMonthly} />
           </div>
 
           <div style={{ ...card, overflowX: "auto" }}>
-            <b>Р РµР№С‚РёРЅРі Р·Р° РїРµСЂРёРѕРґ</b>
-            {data.rating.length === 0 && <p style={{ color: colors.gray }}>РџРѕРєР° РЅРµС‚ СЃРѕР±С‹С‚РёР№ Р·Р° СЌС‚РѕС‚ РїРµСЂРёРѕРґ.</p>}
+            <b>Рейтинг за период</b>
+            {data.rating.length === 0 && <p style={{ color: colors.gray }}>Пока нет событий за этот период.</p>}
             {data.rating.length > 0 && (
               <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
                 <thead>
                   <tr style={{ color: colors.gray, fontSize: 13 }}>
                     <th style={{ textAlign: "left", padding: 6 }}>#</th>
-                    <th style={{ textAlign: "left", padding: 6 }}>РЈС‡Р°СЃС‚РЅРёРє</th>
-                    <th style={{ padding: 6 }}>Р‘Р°Р»Р»С‹</th>
-                    <th style={{ padding: 6 }}>РЎРѕР±С‹С‚РёР№</th>
-                    <th style={{ padding: 6 }}>Р‘С‹Р»</th>
-                    <th style={{ padding: 6 }}>РћРїРѕР·РґР°Р»</th>
-                    <th style={{ padding: 6 }}>РЈРІР°Р¶.</th>
-                    <th style={{ padding: 6 }}>РќРµ Р±С‹Р»</th>
+                    <th style={{ textAlign: "left", padding: 6 }}>Участник</th>
+                    <th style={{ padding: 6 }}>Баллы</th>
+                    <th style={{ padding: 6 }}>Событий</th>
+                    <th style={{ padding: 6 }}>Был</th>
+                    <th style={{ padding: 6 }}>Опоздал</th>
+                    <th style={{ padding: 6 }}>Уваж.</th>
+                    <th style={{ padding: 6 }}>Не был</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -256,9 +256,9 @@ export function RatingPage({ viewer }: { viewer: User }) {
           {committee && (
             <div style={{ ...card }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <b>РЎРѕР±С‹С‚РёСЏ</b>
+                <b>События</b>
                 <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => setShowForm((v) => !v)}>
-                  {showForm ? "РЎРєСЂС‹С‚СЊ С„РѕСЂРјСѓ" : "Р”РѕР±Р°РІРёС‚СЊ СЃРѕР±С‹С‚РёРµ"}
+                  {showForm ? "Скрыть форму" : "Добавить событие"}
                 </button>
               </div>
 
@@ -266,25 +266,25 @@ export function RatingPage({ viewer }: { viewer: User }) {
                 <div style={{ marginTop: 10 }}>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input style={{ ...input, width: 170, marginBottom: 0 }} type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-                    <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="РќР°Р·РІР°РЅРёРµ СЃРѕР±С‹С‚РёСЏ" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
+                    <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="Название события" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
                   </div>
                   <div style={{ marginTop: 8, color: colors.gray, fontSize: 13 }}>
-                    РћС‚РјРµС‚СЊС‚Рµ СѓС‡Р°СЃС‚РЅРёРєРѕРІ Рё РїРѕСЃС‚Р°РІСЊС‚Рµ РѕС†РµРЅРєРё (0вЂ“5). РљС‚Рѕ РЅРµ РѕС‚РјРµС‡РµРЅ вЂ” РІ СЃРѕР±С‹С‚РёРµ РЅРµ РїРѕРїР°РґР°РµС‚.
+                    Отметьте участников и поставьте оценки (0–5). Кто не отмечен — в событие не попадает.
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, color: colors.gray, fontSize: 12 }}>
-                    <span style={{ minWidth: 220, flex: 1 }}>РЈС‡Р°СЃС‚РЅРёРє</span>
-                    <span style={{ width: 150 }}>РџРѕСЃРµС‰РµРЅРёРµ</span>
-                    <span style={{ width: 64, textAlign: "center" }} title="РђРєС‚РёРІРЅРѕСЃС‚СЊ РІ С€С‚Р°Р±Рµ">
-                      РђРєС‚РёРІ.
+                    <span style={{ minWidth: 220, flex: 1 }}>Участник</span>
+                    <span style={{ width: 150 }}>Посещение</span>
+                    <span style={{ width: 64, textAlign: "center" }} title="Активность в штабе">
+                      Актив.
                     </span>
-                    <span style={{ width: 64, textAlign: "center" }} title="РџРѕРјРѕС‰СЊ РєРѕРјСЃРѕСЃС‚Р°РІСѓ">
-                      РџРѕРјРѕС‰СЊ
+                    <span style={{ width: 64, textAlign: "center" }} title="Помощь комсоставу">
+                      Помощь
                     </span>
-                    <span style={{ width: 64, textAlign: "center" }} title="РЎРѕР±Р»СЋРґРµРЅРёРµ РїСЂР°РІРёР»">
-                      РџСЂР°РІРёР»Р°
+                    <span style={{ width: 64, textAlign: "center" }} title="Соблюдение правил">
+                      Правила
                     </span>
-                    <span style={{ width: 64, textAlign: "center" }} title="РљРѕРјРјСѓРЅРёРєР°С†РёСЏ СЃ РѕС‚СЂСЏРґР°РјРё">
-                      РљРѕРјРјСѓРЅ.
+                    <span style={{ width: 64, textAlign: "center" }} title="Коммуникация с отрядами">
+                      Коммун.
                     </span>
                   </div>
                   {users.map((u) => {
@@ -302,22 +302,22 @@ export function RatingPage({ viewer }: { viewer: User }) {
                           {u.full_name}
                         </label>
                         <select style={{ ...input, width: 150, marginBottom: 0 }} value={r.attendance} disabled={!on} onChange={(e) => setRow(u.id, { attendance: e.target.value })}>
-                          <option value="present">Р‘С‹Р»</option>
-                          <option value="late">РћРїРѕР·РґР°Р»</option>
-                          <option value="excused">РџРѕ СѓРІР°Р¶. РїСЂРёС‡РёРЅРµ</option>
-                          <option value="absent">РќРµ Р±С‹Р»</option>
+                          <option value="present">Был</option>
+                          <option value="late">Опоздал</option>
+                          <option value="excused">По уваж. причине</option>
+                          <option value="absent">Не был</option>
                         </select>
                         {(["activity", "help", "rules", "communication"] as const).map((key) => (
                           <input
                             key={key}
                             title={
                               key === "activity"
-                                ? "РђРєС‚РёРІРЅРѕСЃС‚СЊ РІ С€С‚Р°Р±Рµ"
+                                ? "Активность в штабе"
                                 : key === "help"
-                                  ? "РџРѕРјРѕС‰СЊ РєРѕРјСЃРѕСЃС‚Р°РІСѓ"
+                                  ? "Помощь комсоставу"
                                   : key === "rules"
-                                    ? "РЎРѕР±Р»СЋРґРµРЅРёРµ РїСЂР°РІРёР»"
-                                    : "РљРѕРјРјСѓРЅРёРєР°С†РёСЏ СЃ РѕС‚СЂСЏРґР°РјРё"
+                                    ? "Соблюдение правил"
+                                    : "Коммуникация с отрядами"
                             }
                             style={{ ...input, width: 64, marginBottom: 0 }}
                             type="number"
@@ -333,33 +333,33 @@ export function RatingPage({ viewer }: { viewer: User }) {
                   })}
                   <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                     <button type="button" style={{ ...button, width: "auto", padding: "8px 16px" }} onClick={() => void saveEvent()}>
-                      РЎРѕС…СЂР°РЅРёС‚СЊ СЃРѕР±С‹С‚РёРµ
+                      Сохранить событие
                     </button>
                   </div>
                   <div style={{ color: colors.gray, fontSize: 12, marginTop: 4 }}>
-                    РџРѕР»СЏ РїРѕСЃР»Рµ В«Р‘С‹Р»В»: Р°РєС‚РёРІРЅРѕСЃС‚СЊ РІ С€С‚Р°Р±Рµ, РїРѕРјРѕС‰СЊ РєРѕРјСЃРѕСЃС‚Р°РІСѓ, СЃРѕР±Р»СЋРґРµРЅРёРµ РїСЂР°РІРёР», РєРѕРјРјСѓРЅРёРєР°С†РёСЏ СЃ РѕС‚СЂСЏРґР°РјРё.
+                    Поля после «Был»: активность в штабе, помощь комсоставу, соблюдение правил, коммуникация с отрядами.
                   </div>
                 </div>
               )}
 
               <div style={{ marginTop: 10 }}>
-                {events.length === 0 && <p style={{ color: colors.gray }}>РЎРѕР±С‹С‚РёР№ РµС‰С‘ РЅРµС‚.</p>}
+                {events.length === 0 && <p style={{ color: colors.gray }}>Событий ещё нет.</p>}
                 {events.map((e) => (
                   <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
                     <span>
-                      {e.date} В· {e.title} <span style={{ color: colors.gray }}>({e.entries})</span>
+                      {e.date} · {e.title} <span style={{ color: colors.gray }}>({e.entries})</span>
                     </span>
                     <button
                       type="button"
                       style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
                       onClick={() => {
-                        if (window.confirm(`РЈРґР°Р»РёС‚СЊ СЃРѕР±С‹С‚РёРµ В«${e.title}В»?`))
+                        if (window.confirm(`Удалить событие «${e.title}»?`))
                           request(`/api/rating/events/${e.id}`, "DELETE").then(({ status }) => {
                             if (status === 200) void Promise.all([load(), loadCommittee()]);
                           });
                       }}
                     >
-                      РЈРґР°Р»РёС‚СЊ
+                      Удалить
                     </button>
                   </div>
                 ))}
@@ -374,46 +374,46 @@ export function RatingPage({ viewer }: { viewer: User }) {
         >
           <div onClick={(e) => e.stopPropagation()} style={{ ...card, marginBottom: 0, width: "min(860px, 100%)", maxHeight: "88vh", overflowY: "auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-              <b style={{ fontSize: 18 }}>РЎС‚Р°С‚РёСЃС‚РёРєР° СѓС‡Р°СЃС‚РЅРёРєР°</b>
+              <b style={{ fontSize: 18 }}>Статистика участника</b>
               <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setPersonId(null)}>
-                Р—Р°РєСЂС‹С‚СЊ
+                Закрыть
               </button>
             </div>
             {personErr && <p style={{ color: "#ff8a8a" }}>{personErr}</p>}
-            {!person && !personErr && <p style={{ color: colors.gray }}>Р—Р°РіСЂСѓР¶Р°СЋвЂ¦</p>}
+            {!person && !personErr && <p style={{ color: colors.gray }}>Загружаю…</p>}
             {person && (
               <>
                 <div style={{ fontSize: 17, marginTop: 4 }}>
                   {person.user.name} <span style={{ color: colors.gray, fontSize: 13 }}>{roleLabel(person.user.role)}</span>
                 </div>
                 <div style={{ color: colors.gray, fontSize: 13 }}>
-                  {person.from} вЂ” {person.to}
+                  {person.from} — {person.to}
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginTop: 10 }}>
-                  <Card title="Р‘Р°Р»Р»С‹" value={String(person.total)} />
-                  <Card title="РњРµСЃС‚Рѕ" value={`${person.rank} РёР· ${person.participants}`} />
-                  <Card title="РЎРѕР±С‹С‚РёР№" value={String(person.events)} />
-                  <Card title="РџРѕСЃРµС‰Р°РµРјРѕСЃС‚СЊ" value={`${person.attendance_pct}%`} />
+                  <Card title="Баллы" value={String(person.total)} />
+                  <Card title="Место" value={`${person.rank} из ${person.participants}`} />
+                  <Card title="Событий" value={String(person.events)} />
+                  <Card title="Посещаемость" value={`${person.attendance_pct}%`} />
                 </div>
 
                 <div style={{ marginTop: 10 }}>
-                  <b>Р‘Р°Р»Р»С‹ РїРѕ РјРµСЃСЏС†Р°Рј</b>
+                  <b>Баллы по месяцам</b>
                   <BarChart monthly={person.monthly} max={Math.max(1, ...person.monthly)} />
                 </div>
 
                 <div style={{ marginTop: 8 }}>
-                  <b>РџРѕСЃРµС‰РµРЅРёРµ</b>: Р±С‹Р» {person.counts.present} В· РѕРїРѕР·РґР°Р» {person.counts.late} В· СѓРІР°Р¶. {person.counts.excused} В· РЅРµ Р±С‹Р» {person.counts.absent}
+                  <b>Посещение</b>: был {person.counts.present} · опоздал {person.counts.late} · уваж. {person.counts.excused} · не был {person.counts.absent}
                 </div>
 
                 <div style={{ marginTop: 8 }}>
-                  <b>РЎСѓРјРјС‹ РїРѕ РєСЂРёС‚РµСЂРёСЏРј</b>
+                  <b>Суммы по критериям</b>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 6, marginTop: 4 }}>
                     {[
-                      ["РђРєС‚РёРІРЅРѕСЃС‚СЊ РІ С€С‚Р°Р±Рµ", person.sums.activity],
-                      ["РџРѕРјРѕС‰СЊ РєРѕРјСЃРѕСЃС‚Р°РІСѓ", person.sums.help],
-                      ["РЎРѕР±Р»СЋРґРµРЅРёРµ РїСЂР°РІРёР»", person.sums.rules],
-                      ["РљРѕРјРјСѓРЅРёРєР°С†РёСЏ СЃ РѕС‚СЂСЏРґР°РјРё", person.sums.communication],
+                      ["Активность в штабе", person.sums.activity],
+                      ["Помощь комсоставу", person.sums.help],
+                      ["Соблюдение правил", person.sums.rules],
+                      ["Коммуникация с отрядами", person.sums.communication],
                     ].map(([label, sum]) => (
                       <div key={String(label)} style={{ fontSize: 13 }}>
                         {label}: <b>{String(sum)}</b>
@@ -423,20 +423,20 @@ export function RatingPage({ viewer }: { viewer: User }) {
                 </div>
 
                 <div style={{ marginTop: 10, overflowX: "auto" }}>
-                  <b>РЎРѕР±С‹С‚РёСЏ</b>
-                  {person.list.length === 0 && <p style={{ color: colors.gray }}>Р—Р° СЌС‚РѕС‚ РїРµСЂРёРѕРґ СЃРѕР±С‹С‚РёР№ РЅРµС‚.</p>}
+                  <b>События</b>
+                  {person.list.length === 0 && <p style={{ color: colors.gray }}>За этот период событий нет.</p>}
                   {person.list.length > 0 && (
                     <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }}>
                       <thead>
                         <tr style={{ color: colors.gray, fontSize: 12 }}>
-                          <th style={{ textAlign: "left", padding: 4 }}>Р”Р°С‚Р°</th>
-                          <th style={{ textAlign: "left", padding: 4 }}>РЎРѕР±С‹С‚РёРµ</th>
-                          <th style={{ padding: 4 }}>РџРѕСЃРµС‰РµРЅРёРµ</th>
-                          <th style={{ padding: 4 }}>РђРєС‚.</th>
-                          <th style={{ padding: 4 }}>РџРѕРј.</th>
-                          <th style={{ padding: 4 }}>РџСЂ.</th>
-                          <th style={{ padding: 4 }}>РљРѕРј.</th>
-                          <th style={{ padding: 4 }}>Р‘Р°Р»Р»С‹</th>
+                          <th style={{ textAlign: "left", padding: 4 }}>Дата</th>
+                          <th style={{ textAlign: "left", padding: 4 }}>Событие</th>
+                          <th style={{ padding: 4 }}>Посещение</th>
+                          <th style={{ padding: 4 }}>Акт.</th>
+                          <th style={{ padding: 4 }}>Пом.</th>
+                          <th style={{ padding: 4 }}>Пр.</th>
+                          <th style={{ padding: 4 }}>Ком.</th>
+                          <th style={{ padding: 4 }}>Баллы</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -445,7 +445,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
                             <td style={{ padding: 4 }}>{e.date}</td>
                             <td style={{ padding: 4 }}>{e.title}</td>
                             <td style={{ padding: 4, textAlign: "center" }}>
-                              {e.attendance === "present" ? "Р±С‹Р»" : e.attendance === "late" ? "РѕРїРѕР·РґР°Р»" : e.attendance === "excused" ? "СѓРІР°Р¶." : "РЅРµ Р±С‹Р»"}
+                              {e.attendance === "present" ? "был" : e.attendance === "late" ? "опоздал" : e.attendance === "excused" ? "уваж." : "не был"}
                             </td>
                             <td style={{ padding: 4, textAlign: "center" }}>{e.activity}</td>
                             <td style={{ padding: 4, textAlign: "center" }}>{e.help}</td>
