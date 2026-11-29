@@ -5669,16 +5669,6 @@ const DEFAULT_WEIGHTS: RatingWeights = {
   communication: 1,
 };
 
-async function ratingWeights(env: Env): Promise<RatingWeights> {
-  const raw = await appSetting(env, "rating_weights", "");
-  if (!raw) return { ...DEFAULT_WEIGHTS };
-  try {
-    return { ...DEFAULT_WEIGHTS, ...(JSON.parse(raw) as Partial<RatingWeights>) };
-  } catch {
-    return { ...DEFAULT_WEIGHTS };
-  }
-}
-
 function ratingScore(entry: { attendance: string; activity: number; help: number; rules: number; communication: number }, w: RatingWeights): number {
   const att = entry.attendance === "late" ? w.late : entry.attendance === "excused" ? w.excused : entry.attendance === "absent" ? w.absent : w.present;
   return att + entry.activity * w.activity + entry.help * w.help + entry.rules * w.rules + entry.communication * w.communication;
@@ -5712,7 +5702,7 @@ async function getRating(request: Request, env: Env): Promise<Response> {
   const month = Number(url.searchParams.get("month")) || new Date().getMonth() + 1;
   const quarter = Number(url.searchParams.get("quarter")) || 1;
   const range = ratingRange(mode, year, month, quarter);
-  const weights = await ratingWeights(env);
+  const weights = DEFAULT_WEIGHTS;
 
   const rows = (
     await env.DB.prepare(
@@ -5791,7 +5781,6 @@ async function getRating(request: Request, env: Env): Promise<Response> {
     quarter,
     from: range.from,
     to: range.to,
-    weights,
     total: Math.round(total * 10) / 10,
     events: eventsCount,
     attendance_pct: attendancePct,
@@ -5810,7 +5799,7 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
   const month = Number(url.searchParams.get("month")) || new Date().getMonth() + 1;
   const quarter = Number(url.searchParams.get("quarter")) || 1;
   const range = ratingRange(mode, year, month, quarter);
-  const weights = await ratingWeights(env);
+  const weights = DEFAULT_WEIGHTS;
 
   const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ? AND status = 'approved'")
     .bind(userId)
@@ -5880,7 +5869,6 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
     quarter,
     from: range.from,
     to: range.to,
-    weights,
     total: Math.round(total * 10) / 10,
     events: rows.length,
     rank,
@@ -5891,23 +5879,6 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
     monthly: monthly.map((v) => Math.round(v * 10) / 10),
     list,
   });
-}
-
-async function saveRatingWeights(request: Request, env: Env): Promise<Response> {
-  const user = await approvedUser(request, env);
-  if (!user || !isAdminUser(env, user)) return json({ error: "Нет доступа" }, 403);
-  const body = await readJson(request);
-  const next: RatingWeights = { ...DEFAULT_WEIGHTS };
-  for (const key of Object.keys(DEFAULT_WEIGHTS) as (keyof RatingWeights)[]) {
-    const value = Number(body[key]);
-    if (Number.isFinite(value)) next[key] = Math.max(-10, Math.min(10, value));
-  }
-  await env.DB.prepare(
-    "INSERT INTO app_settings (key, value) VALUES ('rating_weights', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-  )
-    .bind(JSON.stringify(next))
-    .run();
-  return json({ ok: true, weights: next });
 }
 
 async function listRatingEvents(request: Request, env: Env): Promise<Response> {
@@ -6309,7 +6280,6 @@ export default {
       if (method === "POST" && path === "/api/admin/releases") return await adminPublishRelease(request, env);
       if (method === "GET" && path === "/api/admin/releases") return await adminReleases(request, env);
       if (method === "GET" && path === "/api/rating") return await getRating(request, env);
-      if (method === "PUT" && path === "/api/rating/weights") return await saveRatingWeights(request, env);
       const ratingUserMatch = path.match(/^\/api\/rating\/user\/(\d+)$/);
       if (method === "GET" && ratingUserMatch) return await getRatingUser(request, env, Number(ratingUserMatch[1]));
       if (method === "GET" && path === "/api/rating/events") return await listRatingEvents(request, env);
