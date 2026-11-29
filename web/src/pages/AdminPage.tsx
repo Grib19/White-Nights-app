@@ -37,6 +37,22 @@ interface StatsPayload {
   top: Record<string, { name: string; n: number }[]>;
 }
 
+interface AdminSettingsData {
+  server: { api: string; admin_user_id: string; storage: string; push: boolean; ably: boolean; ai: boolean; turn: boolean };
+  counts: {
+    users: number;
+    kvPhotos: number;
+    drivePhotos: number;
+    subscriptions: number;
+    subscribedUsers: number;
+    log: number;
+  };
+  byRole: Record<string, { approved: number; pending: number; rejected: number }>;
+  yandex: { connected: boolean; used?: number; total?: number; error?: string };
+  last: { user: string | null; post: string | null; message: string | null };
+  app: { registration_open: boolean };
+}
+
 interface StatCard {
   key: string;
   title: string;
@@ -54,6 +70,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [statsData, setStatsData] = useState<StatsPayload | null>(null);
+  const [settingsData, setSettingsData] = useState<AdminSettingsData | null>(null);
   const [detail, setDetail] = useState<StatCard | null>(null);
 
   async function load() {
@@ -77,10 +94,47 @@ export function AdminPage({ viewer }: { viewer: User }) {
     }
   }
 
+  async function loadSettings() {
+    try {
+      const { status, data: d } = await request("/api/admin/settings");
+      if (status === 200) setSettingsData(d);
+      else setErr(d.error ?? "Не удалось загрузить настройки");
+    } catch {
+      setErr("Нет связи с сервером");
+    }
+  }
+
+  async function toggleRegistration(on: boolean) {
+    const { status, data: d } = await request("/api/admin/settings", "PUT", { registration_open: on });
+    if (status === 200) {
+      setNote(`Регистрация ${on ? "открыта" : "закрыта"}`);
+      setErr("");
+      await loadSettings();
+    } else setErr(d.error ?? "Не получилось сохранить");
+  }
+
+  async function checkYandex() {
+    setNote("Проверяю Яндекс Диск…");
+    const { status, data: d } = await request("/api/admin/settings/check-yandex", "POST");
+    if (status === 200) setNote(`Яндекс Диск отвечает. Занято ${formatBytes(d.used)} из ${formatBytes(d.total)}.`);
+    else setNote(d.error ?? "Диск не ответил");
+  }
+
+  async function checkDb() {
+    setNote("Проверяю базу…");
+    const { status, data: d } = await request("/api/admin/settings/check-db", "POST");
+    if (status === 200) setNote(`База отвечает за ${d.ms} мс, пользователей: ${d.users}.`);
+    else setNote(d.error ?? "База не ответила");
+  }
+
   useEffect(() => {
     load();
     void loadStats();
   }, []);
+
+  useEffect(() => {
+    if (tab === "settings") void loadSettings();
+  }, [tab]);
 
   async function act(path: string, method: string, body: unknown, done: string) {
     const { status, data: d } = await request(path, method, body);
@@ -268,35 +322,117 @@ export function AdminPage({ viewer }: { viewer: User }) {
       )}
 
       {tab === "settings" && (
-        <div style={{ ...card }}>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: `1px solid ${colors.field}` }}>
-            <span>Аккаунт администратора</span>
-            <b>{data.settings.admin_user_id}</b>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: `1px solid ${colors.field}` }}>
-            <span>Хранилище фото</span>
-            <b>{data.settings.storage === "yandex" ? "Яндекс Диск" : "Встроенное (KV)"}</b>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: `1px solid ${colors.field}` }}>
-            <span>Push-уведомления</span>
-            <b>{data.settings.push ? "настроены" : "нет ключей"}</b>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0" }}>
-            <span>API</span>
-            <b>{data.settings.api}</b>
-          </div>
-          <button
-            type="button"
-            style={{ ...button, width: "auto", padding: "8px 14px", marginTop: 10 }}
-            onClick={() => {
-              request("/api/push/test", "POST").then(({ status, data: d }) => {
-                if (status === 200) setNote(`Тестовое уведомление отправлено (подписок: ${d.subscriptions ?? 1})`);
-                else setErr(d.error ?? "Не удалось отправить");
-              });
-            }}
-          >
-            Проверить push
-          </button>
+        <div style={{ display: "grid", gap: 12 }}>
+          {!settingsData && <p style={{ color: colors.gray }}>Загружаю настройки…</p>}
+
+          {settingsData && (
+            <>
+              <div style={{ ...card }}>
+                <b>Сервер и сервисы</b>
+                <Row label="API" value={`${settingsData.server.api} (Cloudflare Workers)`} />
+                <Row label="Аккаунт администратора" value={settingsData.server.admin_user_id} />
+                <Row label="Хранилище фото" value={settingsData.server.storage === "yandex" ? "Яндекс Диск" : "Встроенное (KV)"} />
+                <Row label="Push-уведомления" value={settingsData.server.push ? "ключи заданы" : "ключей нет"} />
+                <Row label="Чаты (Ably)" value={settingsData.server.ably ? "подключено" : "ключ не задан"} />
+                <Row label="Звонки (TURN)" value={settingsData.server.turn ? "настроены" : "не настроены"} />
+                <Row label="Расшифровка (Workers AI)" value={settingsData.server.ai ? "доступна" : "нет привязки"} />
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Пользователи по ролям</b>
+                <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: 6, color: colors.gray, fontSize: 13 }}>Роль</th>
+                      <th style={{ padding: 6, color: colors.gray, fontSize: 13 }}>Подтверждены</th>
+                      <th style={{ padding: 6, color: colors.gray, fontSize: 13 }}>Ждут</th>
+                      <th style={{ padding: 6, color: colors.gray, fontSize: 13 }}>Заблокированы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(settingsData.byRole).map(([role, c]) => (
+                      <tr key={role} style={{ borderTop: `1px solid ${colors.field}` }}>
+                        <td style={{ padding: 6 }}>{roleLabel(role)}</td>
+                        <td style={{ padding: 6, textAlign: "center" }}>{c.approved}</td>
+                        <td style={{ padding: 6, textAlign: "center" }}>{c.pending}</td>
+                        <td style={{ padding: 6, textAlign: "center" }}>{c.rejected}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Хранилище и объём</b>
+                <Row
+                  label="Яндекс Диск"
+                  value={
+                    settingsData.yandex.connected
+                      ? settingsData.yandex.error
+                        ? settingsData.yandex.error
+                        : `${formatBytes(settingsData.yandex.used ?? 0)} из ${formatBytes(settingsData.yandex.total ?? 0)}`
+                      : "токен не задан, фото хранятся в приложении"
+                  }
+                />
+                <Row label="Фото в приложении (KV)" value={String(settingsData.counts.kvPhotos)} />
+                <Row label="Фото на Яндекс Диске" value={String(settingsData.counts.drivePhotos)} />
+                <Row label="Всего пользователей" value={String(settingsData.counts.users)} />
+                <Row label="Записей в журнале" value={String(settingsData.counts.log)} />
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Push-уведомления</b>
+                <Row label="Подписок в браузерах" value={String(settingsData.counts.subscriptions)} />
+                <Row label="Участников с подпиской" value={String(settingsData.counts.subscribedUsers)} />
+                <button
+                  type="button"
+                  style={{ ...button, width: "auto", padding: "8px 14px", marginTop: 8 }}
+                  onClick={() => {
+                    request("/api/push/test", "POST").then(({ status, data: d }) => {
+                      if (status === 200) setNote(`Тестовое уведомление отправлено (подписок: ${d.subscriptions ?? 1})`);
+                      else setNote(d.error ?? "Не удалось отправить");
+                    });
+                  }}
+                >
+                  Проверить push
+                </button>
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Последняя активность</b>
+                <Row label="Регистрация" value={whenText(settingsData.last.user)} />
+                <Row label="Пост" value={whenText(settingsData.last.post)} />
+                <Row label="Сообщение" value={whenText(settingsData.last.message)} />
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Приложение</b>
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 0" }}>
+                  <span>
+                    Регистрация открыта
+                    <div style={{ color: colors.gray, fontSize: 13 }}>Если выключить, новые заявки не принимаются.</div>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={settingsData.app.registration_open}
+                    onChange={(e) => void toggleRegistration(e.target.checked)}
+                  />
+                </label>
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Проверки</b>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void checkYandex()}>
+                    Проверить Яндекс Диск
+                  </button>
+                  <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void checkDb()}>
+                    Проверить базу
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -454,5 +590,34 @@ function TopRows({
         );
       })}
     </>
+  );
+}
+
+function formatBytes(n: number): string {
+  if (!n) return "0 Б";
+  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+  let value = n;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function whenText(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Строка настроек: подпись слева, значение справа
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: `1px solid ${colors.field}` }}>
+      <span style={{ color: colors.gray }}>{label}</span>
+      <b style={{ textAlign: "right", overflowWrap: "anywhere" }}>{value}</b>
+    </div>
   );
 }

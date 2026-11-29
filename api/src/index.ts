@@ -175,6 +175,9 @@ function isValidBirthDate(value: string): boolean {
 }
 
 async function register(request: Request, env: Env): Promise<Response> {
+  if ((await appSetting(env, "registration_open", "1")) !== "1") {
+    return json({ error: "Регистрация временно закрыта" }, 403);
+  }
   const body = await readJson(request);
   const email = str(body.email, 254).toLowerCase();
   const password = typeof body.password === "string" ? body.password : "";
@@ -4401,6 +4404,116 @@ async function adminSetPermission(request: Request, env: Env): Promise<Response>
   return json({ ok: true });
 }
 
+// ---------- Настройки приложения ----------
+async function appSetting(env: Env, key: string, fallback = ""): Promise<string> {
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?").bind(key).first<{ value: string }>();
+  return row?.value ?? fallback;
+}
+
+async function adminSettings(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const count = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n ?? 0;
+  const last = async (sql: string) => (await env.DB.prepare(sql).first<{ d: string | null }>())?.d ?? null;
+
+  const byRoleRows = (
+    await env.DB.prepare("SELECT role, status, COUNT(*) AS n FROM users GROUP BY role, status").all<{
+      role: string;
+      status: string;
+      n: number;
+    }>()
+  ).results;
+  const byRole: Record<string, { approved: number; pending: number; rejected: number }> = {};
+  for (const role of ROLES) byRole[role] = { approved: 0, pending: 0, rejected: 0 };
+  for (const row of byRoleRows) {
+    if (!byRole[row.role]) byRole[row.role] = { approved: 0, pending: 0, rejected: 0 };
+    if (row.status === "approved" || row.status === "pending" || row.status === "rejected") {
+      byRole[row.role][row.status] = row.n;
+    }
+  }
+
+  let yandex: { connected: boolean; used?: number; total?: number; error?: string } = { connected: yandexReady(env) };
+  if (yandexReady(env)) {
+    try {
+      const res = await fetch("https://cloud-api.yandex.net/v1/disk/", {
+        headers: { authorization: `OAuth ${env.YANDEX_TOKEN ?? ""}` },
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { used_space?: number; total_space?: number };
+        yandex = { connected: true, used: d.used_space ?? 0, total: d.total_space ?? 0 };
+      } else yandex = { connected: true, error: `Диск ответил ${res.status}` };
+    } catch {
+      yandex = { connected: true, error: "Нет связи с Яндексом" };
+    }
+  }
+
+  return json({
+    server: {
+      api: "white-nights-api",
+      admin_user_id: env.ADMIN_USER_ID ?? "",
+      storage: galleryStorage(env),
+      push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+      ably: Boolean(env.ABLY_API_KEY),
+      ai: Boolean(env.AI),
+      turn: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN),
+    },
+    counts: {
+      users: await count("SELECT COUNT(*) AS n FROM users"),
+      kvPhotos: await count("SELECT COUNT(*) AS n FROM album_photos WHERE drive_file_id LIKE 'kv:%'"),
+      drivePhotos: await count("SELECT COUNT(*) AS n FROM album_photos WHERE drive_file_id NOT LIKE 'kv:%'"),
+      subscriptions: await count("SELECT COUNT(*) AS n FROM push_subscriptions"),
+      subscribedUsers: await count("SELECT COUNT(DISTINCT user_id) AS n FROM push_subscriptions"),
+      log: await count("SELECT COUNT(*) AS n FROM admin_log"),
+    },
+    byRole,
+    yandex,
+    last: {
+      user: await last("SELECT MAX(created_at) AS d FROM users"),
+      post: await last("SELECT MAX(created_at) AS d FROM posts"),
+      message: await last("SELECT MAX(created_at) AS d FROM messages"),
+    },
+    app: {
+      registration_open: (await appSetting(env, "registration_open", "1")) === "1",
+    },
+  });
+}
+
+async function adminSaveSettings(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  if (body.registration_open !== undefined) {
+    const value = body.registration_open === true ? "1" : "0";
+    await env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('registration_open', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+      .bind(value)
+      .run();
+    await logAdmin(env, me.id, "settings", `Регистрация: ${value === "1" ? "открыта" : "закрыта"}`);
+  }
+  return json({ ok: true });
+}
+
+async function adminCheckYandex(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!yandexReady(env)) return json({ error: "Токен Яндекс Диска не задан" }, 400);
+  const res = await fetch("https://cloud-api.yandex.net/v1/disk/", {
+    headers: { authorization: `OAuth ${env.YANDEX_TOKEN ?? ""}` },
+  });
+  if (!res.ok) return json({ error: `Диск ответил ${res.status}` }, 502);
+  const d = (await res.json()) as { used_space?: number; total_space?: number };
+  return json({ ok: true, used: d.used_space ?? 0, total: d.total_space ?? 0 });
+}
+
+async function adminCheckDb(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const started = Date.now();
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
+  return json({ ok: true, users: row?.n ?? 0, ms: Date.now() - started });
+}
+
 // ---------- Подробная статистика ----------
 interface DayPoint {
   date: string;
@@ -4774,6 +4887,10 @@ export default {
       }
 
       if (method === "GET" && path === "/api/admin/stats") return await adminStats(request, env);
+      if (method === "GET" && path === "/api/admin/settings") return await adminSettings(request, env);
+      if (method === "PUT" && path === "/api/admin/settings") return await adminSaveSettings(request, env);
+      if (method === "POST" && path === "/api/admin/settings/check-yandex") return await adminCheckYandex(request, env);
+      if (method === "POST" && path === "/api/admin/settings/check-db") return await adminCheckDb(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)
