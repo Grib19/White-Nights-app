@@ -61,7 +61,11 @@ interface AdminSettingsData {
     subscriptions: number;
     subscribedUsers: number;
     log: number;
+    kvFiles: number;
+    kvBytes: number;
+    aiToday: number;
   };
+  d1: { size: number; reads: number; writes: number } | null;
   byRole: Record<string, { approved: number; pending: number; rejected: number }>;
   yandex: { connected: boolean; used?: number; total?: number; error?: string };
   last: { user: string | null; post: string | null; message: string | null };
@@ -135,6 +139,15 @@ export function AdminPage({ viewer }: { viewer: User }) {
     const { status, data: d } = await request("/api/admin/settings/check-yandex", "POST");
     if (status === 200) setNote(`Яндекс Диск отвечает. Занято ${formatBytes(d.used)} из ${formatBytes(d.total)}.`);
     else setNote(d.error ?? "Диск не ответил");
+  }
+
+  async function recalcStorage() {
+    setNote("Пересчитываю хранилище…");
+    const { status, data: d } = await request("/api/admin/settings/recalc-storage", "POST");
+    if (status === 200) {
+      setNote(`Пересчитано: файлов ${d.files}, занято ${formatBytes(d.bytes)}.`);
+      await loadSettings();
+    } else setNote(d.error ?? "Не получилось пересчитать");
   }
 
   async function checkDb() {
@@ -485,22 +498,38 @@ export function AdminPage({ viewer }: { viewer: User }) {
 
               <div style={{ ...card }}>
                 <b>Лимиты и остаток</b>
-                <p style={{ color: colors.gray, fontSize: 13, marginTop: 0 }}>
-                  Проценты показываются там, где сервис отдаёт реальные цифры. Для остальных лимитов автоматический подсчёт не ведётся.
-                </p>
+
                 {settingsData.yandex.connected && !settingsData.yandex.error ? (
-                  <LimitBar
-                    label="Яндекс Диск (бесплатный тариф)"
-                    used={settingsData.yandex.used ?? 0}
-                    total={settingsData.yandex.total ?? 0}
-                  />
+                  <LimitBar label="Яндекс Диск (бесплатный тариф)" used={settingsData.yandex.used ?? 0} total={settingsData.yandex.total ?? 0} />
                 ) : (
                   <Row label="Яндекс Диск" value="не подключён" />
                 )}
-                <Row label="Встроенное хранилище (KV)" value="лимит 1 ГБ · подсчёт занятого не ведётся" />
-                <Row label="База данных (D1)" value="лимит 5 ГБ · подсчёт занятого не ведётся" />
-                <Row label="Workers AI (расшифровка)" value="10 000 нейронов в день · расход не учитывается" />
-                <Row label="Запросы к API" value="до 100 000 в день · расход не учитывается" />
+
+                <LimitBar
+                  label="Встроенное хранилище (KV)"
+                  used={settingsData.counts.kvBytes}
+                  total={1024 * 1024 * 1024}
+                />
+                <Row label="Файлов в KV" value={String(settingsData.counts.kvFiles)} />
+
+                {settingsData.d1 ? (
+                  <>
+                    <LimitBar label="База данных (D1)" used={settingsData.d1.size} total={5 * 1024 * 1024 * 1024} />
+                    <Row label="Запросы к базе за 24 часа" value={`чтение ${settingsData.d1.reads} · запись ${settingsData.d1.writes}`} />
+                  </>
+                ) : (
+                  <>
+                    <Row label="База данных (D1)" value="лимит 5 ГБ · нужен CF_API_TOKEN для подсчёта" />
+                    <Row label="Как включить" value="задайте CF_ACCOUNT_ID, CF_API_TOKEN и CF_D1_ID" />
+                  </>
+                )}
+
+                <Row label="Workers AI (расшифровка)" value={`лимит 10 000 нейронов в день · расшифровок сегодня: ${settingsData.counts.aiToday}`} />
+                <Row label="Запросы к API" value="лимит 100 000 в день · точный расход — в панели Cloudflare" />
+
+                <button type="button" style={{ ...button, width: "auto", padding: "8px 14px", marginTop: 8 }} onClick={() => void recalcStorage()}>
+                  Пересчитать хранилище
+                </button>
               </div>
 
               <div style={{ ...card }}>

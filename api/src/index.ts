@@ -16,6 +16,10 @@ export interface Env {
   YANDEX_TOKEN?: string;
   // Админ-панель: id аккаунта, который её видит
   ADMIN_USER_ID?: string;
+  // Cloudflare API: чтобы показывать реальный размер базы D1
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+  CF_D1_ID?: string;
   // Workers AI (расшифровка голосовых), привязка задаётся в wrangler.toml
   AI: Ai;
 }
@@ -525,6 +529,20 @@ async function updateInfo(request: Request, env: Env, slug: string): Promise<Res
 
 // ---------- файлы (фото и документы) ----------
 
+// Учёт занятого места в KV: размер каждого файла храним в D1
+async function trackFile(env: Env, key: string, kind: string, bytes: number): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO storage_files (key, kind, bytes) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, bytes = excluded.bytes`,
+  )
+    .bind(key, kind, bytes)
+    .run();
+}
+
+async function untrackFile(env: Env, key: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM storage_files WHERE key = ?").bind(key).run();
+}
+
 async function uploadFile(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
@@ -540,6 +558,7 @@ async function uploadFile(request: Request, env: Env): Promise<Response> {
   await env.FILES.put(`file:${id}`, bytes, {
     metadata: { contentType: type, uploadedBy: user.id },
   });
+  await trackFile(env, `file:${id}`, "file", bytes.byteLength);
   return json({ id, url: `/api/files/${id}` }, 201);
 }
 
@@ -822,7 +841,10 @@ async function deletePost(request: Request, env: Env, id: number): Promise<Respo
   await env.DB.prepare("DELETE FROM comments WHERE post_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'post' AND target_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
-  if (post.attachment_id) await env.FILES.delete(`att:${post.attachment_id}`);
+  if (post.attachment_id) {
+    await env.FILES.delete(`att:${post.attachment_id}`);
+    await untrackFile(env, `att:${post.attachment_id}`);
+  }
   return json({ ok: true });
 }
 
@@ -888,6 +910,7 @@ async function uploadAttachment(request: Request, env: Env): Promise<Response> {
 
   const id = randomToken(16);
   await env.FILES.put(`att:${id}`, bytes, { metadata: { contentType: type, name, uploadedBy: user.id } });
+  await trackFile(env, `att:${id}`, "attachment", bytes.byteLength);
   return json({ id, name }, 201);
 }
 
@@ -1104,6 +1127,7 @@ async function addSong(request: Request, env: Env): Promise<Response> {
 
   const id = randomToken(16);
   await env.FILES.put(`song:${id}`, bytes, { metadata: { contentType: type } });
+  await trackFile(env, `song:${id}`, "song", bytes.byteLength);
   await env.DB.prepare(
     `INSERT INTO songs (id, title, author, content_type, position, uploaded_by)
      VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM songs), ?)`,
@@ -1136,6 +1160,7 @@ async function deleteSong(request: Request, env: Env, id: string): Promise<Respo
   const result = await env.DB.prepare("DELETE FROM songs WHERE id = ?").bind(id).run();
   if (result.meta?.changes === 0) return json({ error: "Песня не найдена" }, 404);
   await env.FILES.delete(`song:${id}`);
+  await untrackFile(env, `song:${id}`);
   return json({ ok: true });
 }
 
@@ -2074,7 +2099,10 @@ async function deleteMessage(request: Request, env: Env, id: number): Promise<Re
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE attachment_id = ?")
       .bind(attachment.attachment_id)
       .first<{ n: number }>();
-    if (!left || left.n === 0) await env.FILES.delete(`att:${attachment.attachment_id}`);
+    if (!left || left.n === 0) {
+    await env.FILES.delete(`att:${attachment.attachment_id}`);
+    await untrackFile(env, `att:${attachment.attachment_id}`);
+  }
   }
   await ablyPublish(env, row.chat_id, "delete", { id, chat_id: row.chat_id });
   return json({ ok: true });
@@ -3393,7 +3421,10 @@ async function deleteTask(request: Request, env: Env, id: number): Promise<Respo
   await env.DB.prepare("DELETE FROM task_history WHERE task_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM task_done WHERE task_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM tasks WHERE id = ?").bind(id).run();
-  if (task.attachment_id) await env.FILES.delete(`att:${task.attachment_id}`);
+  if (task.attachment_id) {
+    await env.FILES.delete(`att:${task.attachment_id}`);
+    await untrackFile(env, `att:${task.attachment_id}`);
+  }
   return json({ ok: true });
 }
 
@@ -3864,6 +3895,7 @@ async function albumFolder(env: Env, album: AlbumRow): Promise<string> {
 async function removePhotoFile(env: Env, ref: string): Promise<void> {
   if (ref.startsWith("kv:")) {
     await env.FILES.delete(`gphoto:${ref.slice(3)}`);
+    await untrackFile(env, `gphoto:${ref.slice(3)}`);
     return;
   }
   if (ref.startsWith("yd:")) await yandexDelete(env, ref.slice(3));
@@ -4045,6 +4077,7 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
     storageRef = `yd:${path}`;
   } else {
     await env.FILES.put(`gphoto:${key}`, bytes, { metadata: { contentType: type, name } });
+    await trackFile(env, `gphoto:${key}`, "photo", bytes.byteLength);
     storageRef = `kv:${key}`;
   }
   const res = await env.DB.prepare(
@@ -4548,7 +4581,28 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
     }
   }
 
+  let d1: { size: number; reads: number; writes: number } | null = null;
+  if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID && env.CF_D1_ID) {
+    try {
+      const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/d1/database/${env.CF_D1_ID}`, {
+        headers: { authorization: `Bearer ${env.CF_API_TOKEN}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          result?: { file_size?: number; database_size?: number; read_queries_24h?: number; write_queries_24h?: number };
+        };
+        const r = data.result;
+        if (r) d1 = { size: r.file_size ?? r.database_size ?? 0, reads: r.read_queries_24h ?? 0, writes: r.write_queries_24h ?? 0 };
+      } else {
+        console.error("D1 info", res.status, await res.text());
+      }
+    } catch (e) {
+      console.error("D1 info", e);
+    }
+  }
+
   return json({
+    d1,
     server: {
       api: "white-nights-api",
       admin_user_id: env.ADMIN_USER_ID ?? "",
@@ -4565,6 +4619,11 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
       subscriptions: await count("SELECT COUNT(*) AS n FROM push_subscriptions"),
       subscribedUsers: await count("SELECT COUNT(DISTINCT user_id) AS n FROM push_subscriptions"),
       log: await count("SELECT COUNT(*) AS n FROM admin_log"),
+      kvFiles: await count("SELECT COUNT(*) AS n FROM storage_files"),
+      kvBytes: (await env.DB.prepare("SELECT COALESCE(SUM(bytes), 0) AS n FROM storage_files").first<{ n: number }>())?.n ?? 0,
+      aiToday: await count(
+        `SELECT COUNT(*) AS n FROM messages WHERE transcript IS NOT NULL AND transcript <> '' AND substr(created_at, 1, 10) = '${tomskDay()}'`,
+      ),
     },
     byRole,
     yandex,
@@ -4605,6 +4664,45 @@ async function adminCheckYandex(request: Request, env: Env): Promise<Response> {
   if (!res.ok) return json({ error: `Диск ответил ${res.status}` }, 502);
   const d = (await res.json()) as { used_space?: number; total_space?: number };
   return json({ ok: true, used: d.used_space ?? 0, total: d.total_space ?? 0 });
+}
+
+// Пересчёт занятого места в KV: перечитываем все ключи и запоминаем размеры
+async function adminRecalcStorage(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM storage_files").run();
+  let cursor: string | undefined;
+  let files = 0;
+  let total = 0;
+  do {
+    const page = await env.FILES.list(cursor ? { cursor, limit: 1000 } : { limit: 1000 });
+    const rows: { key: string; kind: string; bytes: number }[] = [];
+    for (const item of page.keys) {
+      const value = await env.FILES.get(item.name, "arrayBuffer");
+      const bytes = value ? value.byteLength : 0;
+      const kind = item.name.startsWith("gphoto:")
+        ? "photo"
+        : item.name.startsWith("song:")
+          ? "song"
+          : item.name.startsWith("att:")
+            ? "attachment"
+            : "file";
+      rows.push({ key: item.name, kind, bytes });
+      files++;
+      total += bytes;
+    }
+    for (let i = 0; i < rows.length; i += 40) {
+      const chunk = rows.slice(i, i + 40);
+      await env.DB.batch(
+        chunk.map((r) =>
+          env.DB.prepare("INSERT INTO storage_files (key, kind, bytes) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, bytes = excluded.bytes").bind(r.key, r.kind, r.bytes),
+        ),
+      );
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  await logAdmin(env, me.id, "storage", `Пересчёт хранилища: ${files} файлов`);
+  return json({ ok: true, files, bytes: total });
 }
 
 async function adminCheckDb(request: Request, env: Env): Promise<Response> {
@@ -5003,6 +5101,7 @@ export default {
       if (method === "PUT" && path === "/api/admin/settings") return await adminSaveSettings(request, env);
       if (method === "POST" && path === "/api/admin/settings/check-yandex") return await adminCheckYandex(request, env);
       if (method === "POST" && path === "/api/admin/settings/check-db") return await adminCheckDb(request, env);
+      if (method === "POST" && path === "/api/admin/settings/recalc-storage") return await adminRecalcStorage(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)
