@@ -612,15 +612,12 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
             </select>
             <input style={{ ...input, width: 120, marginBottom: 0 }} type="number" placeholder="Сумма" value={trAmount} onChange={(e) => setTrAmount(e.target.value)} />
             <input style={{ ...input, flex: 1, minWidth: 200, marginBottom: 0 }} placeholder="Назначение" value={trTitle} onChange={(e) => setTrTitle(e.target.value)} />
-            <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 180, fontSize: 12, color: colors.gray }}>
-              {trType === "debt" || trType === "paid" ? "Кому" : "Комментарий"}
-              <input
-                style={{ ...input, marginBottom: 0 }}
-                placeholder={trType === "debt" || trType === "paid" ? "Имя или отряд" : "Необязательно"}
-                value={trComment}
-                onChange={(e) => setTrComment(e.target.value)}
-              />
-            </label>
+            <input
+              style={{ ...input, flex: 1, minWidth: 180, marginBottom: 0 }}
+              placeholder={trType === "debt" || trType === "paid" ? "Кому" : "Комментарий"}
+              value={trComment}
+              onChange={(e) => setTrComment(e.target.value)}
+            />
             <button
               type="button"
               style={{ ...button, width: "auto", padding: "8px 14px" }}
