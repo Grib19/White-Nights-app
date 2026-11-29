@@ -33,6 +33,8 @@ export function App() {
   const [openChatId, setOpenChatId] = useState<number | null>(null);
   // Версия сайта в правом нижнем углу
   const [version, setVersion] = useState("");
+  const [versionRelease, setVersionRelease] = useState<{ version: string; title: string; notes: { text: string }[] } | null>(null);
+  const [versionNote, setVersionNote] = useState("");
   // Значок «Комсостав» в меню: сколько заявок ждут подтверждения
   const [pendingCount, setPendingCount] = useState(0);
   // Последняя рассылка комсостава
@@ -354,11 +356,67 @@ export function App() {
           </div>
         </div>
         {version && (
+        <div style={{ position: "fixed", right: 12, bottom: 10, zIndex: 40 }}>
+          <button
+            type="button"
+            title="Что нового в этой версии"
+            onClick={() => {
+              setVersionNote("");
+              request(`/api/releases/version/${encodeURIComponent(version)}`).then(({ status, data }) => {
+                if (status === 200 && data.release) setVersionRelease(data.release);
+                else setVersionNote("Для этой версии пока нет описания изменений.");
+                if (status === 200 && !data.release) setVersionRelease(null);
+              });
+            }}
+            style={{ background: "rgba(15,23,42,0.7)", border: "none", color: "#94a3b8", fontSize: 12, cursor: "pointer", borderRadius: 6, padding: "3px 8px" }}
+          >
+            v{version}
+          </button>
+        </div>
+      )}
+
+      {(versionRelease || versionNote) && (
         <div
-          title="Версия сайта"
-          style={{ position: "fixed", right: 12, bottom: 10, fontSize: 12, color: "#94a3b8", opacity: 0.75, pointerEvents: "none", zIndex: 40 }}
+          onClick={() => {
+            setVersionRelease(null);
+            setVersionNote("");
+          }}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 90 }}
         >
-          v{version}
+          <div onClick={(e) => e.stopPropagation()} style={{ ...card, marginBottom: 0, width: "min(560px, 100%)", maxHeight: "80vh", overflowY: "auto" }}>
+            {versionRelease ? (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                  <b style={{ fontSize: 18 }}>Версия {versionRelease.version}</b>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() => setVersionRelease(null)}
+                  >
+                    Закрыть
+                  </button>
+                </div>
+                <div style={{ fontSize: 14, marginTop: 2 }}>{versionRelease.title}</div>
+                <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                  {versionRelease.notes.map((n, i) => (
+                    <li key={i} style={{ fontSize: 14, marginBottom: 4 }}>
+                      {n.text}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <>
+                <b style={{ fontSize: 17 }}>Версия {version}</b>
+                <p style={{ color: colors.gray, marginBottom: 0 }}>{versionNote}</p>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                  <button type="button" style={{ ...tabButton(false), padding: "6px 12px" }} onClick={() => setVersionNote("")}>
+                    Закрыть
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
     </main>

@@ -5604,6 +5604,27 @@ async function adminReleases(request: Request, env: Env): Promise<Response> {
   return json({ releases: rows.results });
 }
 
+async function releaseByVersion(request: Request, env: Env, version: string): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const row = await env.DB.prepare("SELECT id, version, title, notes, created_at FROM releases WHERE version = ? ORDER BY id DESC LIMIT 1")
+    .bind(version)
+    .first<{ id: number; version: string; title: string; notes: string; created_at: string }>();
+  if (!row) return json({ release: null });
+  let notes: ReleaseNote[] = [];
+  try {
+    notes = JSON.parse(row.notes) as ReleaseNote[];
+  } catch {
+    notes = [];
+  }
+  const visible = notes.filter((n) => {
+    if (!n.audience || n.audience === "all") return true;
+    if (n.audience === "committee") return isCommittee(user);
+    return n.audience === user.role;
+  });
+  return json({ release: { id: row.id, version: row.version, title: row.title, created_at: row.created_at, notes: visible } });
+}
+
 async function latestRelease(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
@@ -6377,6 +6398,9 @@ export default {
       if (method === "PUT" && path === "/api/committee/templates") return await saveTemplate(request, env);
       if (method === "GET" && path === "/api/features") return await myFlags(request, env);
       if (method === "GET" && path === "/api/releases/latest") return await latestRelease(request, env);
+      const releaseVersionMatch = path.match(/^\/api\/releases\/version\/([0-9A-Za-z._-]+)$/);
+      if (method === "GET" && releaseVersionMatch) return await releaseByVersion(request, env, releaseVersionMatch[1]);
+
       const seenReleaseMatch = path.match(/^\/api\/releases\/(\d+)\/seen$/);
       if (method === "POST" && seenReleaseMatch) return await markReleaseSeen(request, env, Number(seenReleaseMatch[1]));
       if (method === "GET" && path === "/api/admin/flags") return await adminFlags(request, env);
