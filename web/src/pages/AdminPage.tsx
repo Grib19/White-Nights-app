@@ -460,6 +460,13 @@ export function AdminPage({ viewer }: { viewer: User }) {
 
               <div style={{ ...card }}>
                 <b>Хранилище и объём</b>
+                {settingsData.yandex.connected && !settingsData.yandex.error && (
+                  <LimitBar
+                    label="Яндекс Диск"
+                    used={settingsData.yandex.used ?? 0}
+                    total={settingsData.yandex.total ?? 0}
+                  />
+                )}
                 <Row
                   label="Яндекс Диск"
                   value={
@@ -474,6 +481,26 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 <Row label="Фото на Яндекс Диске" value={String(settingsData.counts.drivePhotos)} />
                 <Row label="Всего пользователей" value={String(settingsData.counts.users)} />
                 <Row label="Записей в журнале" value={String(settingsData.counts.log)} />
+              </div>
+
+              <div style={{ ...card }}>
+                <b>Лимиты и остаток</b>
+                <p style={{ color: colors.gray, fontSize: 13, marginTop: 0 }}>
+                  Проценты показываются там, где сервис отдаёт реальные цифры. Для остальных лимитов автоматический подсчёт не ведётся.
+                </p>
+                {settingsData.yandex.connected && !settingsData.yandex.error ? (
+                  <LimitBar
+                    label="Яндекс Диск (бесплатный тариф)"
+                    used={settingsData.yandex.used ?? 0}
+                    total={settingsData.yandex.total ?? 0}
+                  />
+                ) : (
+                  <Row label="Яндекс Диск" value="не подключён" />
+                )}
+                <Row label="Встроенное хранилище (KV)" value="лимит 1 ГБ · подсчёт занятого не ведётся" />
+                <Row label="База данных (D1)" value="лимит 5 ГБ · подсчёт занятого не ведётся" />
+                <Row label="Workers AI (расшифровка)" value="10 000 нейронов в день · расход не учитывается" />
+                <Row label="Запросы к API" value="до 100 000 в день · расход не учитывается" />
               </div>
 
               <div style={{ ...card }}>
@@ -724,6 +751,32 @@ function Row({ label, value }: { label: string; value: string }) {
     <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: `1px solid ${colors.field}` }}>
       <span style={{ color: colors.gray }}>{label}</span>
       <b style={{ textAlign: "right", overflowWrap: "anywhere" }}>{value}</b>
+    </div>
+  );
+}
+
+// Полоска лимита: показывает, сколько занято и сколько осталось в процентах
+function LimitBar({ label, used, total }: { label: string; used: number; total: number }) {
+  const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+  const free = 100 - pct;
+  const color = free <= 10 ? "#ef4444" : free <= 30 ? "#f59e0b" : "#34d399";
+  return (
+    <div style={{ margin: "10px 0" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, marginBottom: 4 }}>
+        <span>{label}</span>
+        <span>
+          свободно <b style={{ color }}>{free}%</b>
+        </span>
+      </div>
+      <div style={{ height: 10, background: colors.field, borderRadius: 5, overflow: "hidden" }}>
+        <div style={{ width: `${pct}%`, height: "100%", background: color, opacity: 0.85 }} />
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", color: colors.gray, fontSize: 12, marginTop: 3 }}>
+        <span>
+          занято {formatBytes(used)} ({pct}%)
+        </span>
+        <span>всего {formatBytes(total)}</span>
+      </div>
     </div>
   );
 }
