@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { User, request, roleLabel } from "../api";
+import { User, downloadFile, request, roleLabel } from "../api";
 import { button, card, colors, input, tabButton } from "../styles";
 import { UsersPanel } from "./UsersPanel";
 
@@ -24,7 +24,7 @@ interface Panel {
   settings: { admin_user_id: string; storage: string; push: boolean; api: string };
 }
 
-type AdminTab = "users" | "matrix" | "stats" | "settings" | "log";
+type AdminTab = "users" | "matrix" | "stats" | "settings" | "log" | "logins" | "errors";
 
 interface DayPoint {
   date: string;
@@ -46,6 +46,7 @@ interface ActivityData {
 }
 
 interface StatsPayload {
+  prev: Record<string, number>;
   summary: Record<string, number>;
   series: Record<string, DayPoint[]>;
   top: Record<string, { name: string; n: number }[]>;
@@ -95,6 +96,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [settingsData, setSettingsData] = useState<AdminSettingsData | null>(null);
   const [detail, setDetail] = useState<StatCard | null>(null);
   const [checkNote, setCheckNote] = useState("");
+  const [logins, setLogins] = useState<{ id: number; created_at: string; device: string; name: string; role: string }[]>([]);
+  const [errorRows, setErrorRows] = useState<{ id: number; message: string; stack: string | null; url: string | null; created_at: string; name: string | null }[]>([]);
 
   async function load() {
     try {
@@ -178,6 +181,16 @@ export function AdminPage({ viewer }: { viewer: User }) {
 
   useEffect(() => {
     if (tab === "settings") void loadSettings();
+    if (tab === "logins") {
+      request("/api/admin/logins").then(({ status, data: d }) => {
+        if (status === 200) setLogins(d.logins ?? []);
+      });
+    }
+    if (tab === "errors") {
+      request("/api/admin/errors").then(({ status, data: d }) => {
+        if (status === 200) setErrorRows(d.errors ?? []);
+      });
+    }
   }, [tab]);
 
   async function act(path: string, method: string, body: unknown, done: string) {
@@ -245,6 +258,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
             ["stats", "Статистика"],
             ["settings", "Настройки"],
             ["log", "Журнал"],
+            ["logins", "Входы"],
+            ["errors", "Ошибки"],
           ] as [AdminTab, string][]
         ).map(([key, title]) => (
           <button key={key} type="button" style={tabButton(tab === key)} onClick={() => setTab(key)}>
@@ -256,7 +271,20 @@ export function AdminPage({ viewer }: { viewer: User }) {
       {note && <p style={{ color: colors.yellow }}>{note}</p>}
       {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
 
-      {tab === "users" && <UsersPanel />}
+      {tab === "users" && (
+        <div>
+          <button
+            type="button"
+            style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 10 }}
+            onClick={() => {
+              downloadFile("/api/admin/export/users.csv", "users.csv").catch(() => setErr("Не удалось скачать CSV"));
+            }}
+          >
+            Скачать пользователей (CSV)
+          </button>
+          <UsersPanel />
+        </div>
+      )}
 
       {tab === "matrix" && (
         <div style={{ ...card, overflowX: "auto" }}>
@@ -359,6 +387,20 @@ export function AdminPage({ viewer }: { viewer: User }) {
               <>
                 <div style={{ color: colors.gray, fontSize: 13, marginBottom: 4 }}>За последние 14 дней</div>
                 <BarChart series={statsData.series[detail.series]} />
+                {statsData.prev?.[detail.series] !== undefined && (
+                  <div style={{ color: colors.gray, fontSize: 13, marginTop: 6 }}>
+                    Предыдущие 14 дней: <b style={{ color: colors.white }}>{statsData.prev[detail.series]}</b>
+                    {statsData.prev[detail.series] > 0 && (
+                      <>
+                        {" · "}
+                        <b style={{ color: changePct(statsData.series[detail.series].reduce((s, p) => s + p.n, 0), statsData.prev[detail.series]) >= 0 ? "#34d399" : "#ef4444" }}>
+                          {changePct(statsData.series[detail.series].reduce((s, p) => s + p.n, 0), statsData.prev[detail.series]) > 0 ? "+" : ""}
+                          {changePct(statsData.series[detail.series].reduce((s, p) => s + p.n, 0), statsData.prev[detail.series])}%
+                        </b>
+                      </>
+                    )}
+                  </div>
+                )}
               </>
             )}
             {detail.rows && statsData && statsData.top[detail.rows] && (
@@ -626,6 +668,49 @@ export function AdminPage({ viewer }: { viewer: User }) {
           ))}
         </div>
       )}
+      {tab === "logins" && (
+        <div>
+          {logins.length === 0 && <p style={{ color: colors.gray }}>Пока нет записей.</p>}
+          {logins.map((l) => (
+            <div key={l.id} style={{ ...card, marginBottom: 6, padding: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <b>{l.name}</b>
+                <span style={{ color: colors.gray }}>{whenText(l.created_at)}</span>
+              </div>
+              <div style={{ fontSize: 13, color: colors.gray }}>{l.device}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "errors" && (
+        <div>
+          <button
+            type="button"
+            style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 10 }}
+            onClick={() => {
+              request("/api/admin/errors", "DELETE").then(({ status }) => {
+                if (status === 200) setErrorRows([]);
+              });
+            }}
+          >
+            Очистить список
+          </button>
+          {errorRows.length === 0 && <p style={{ color: colors.gray }}>Ошибок нет.</p>}
+          {errorRows.map((e) => (
+            <div key={e.id} style={{ ...card, marginBottom: 6, padding: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <b>{e.name ?? "Гость"}</b>
+                <span style={{ color: colors.gray }}>{whenText(e.created_at)}</span>
+              </div>
+              <div style={{ fontSize: 14 }}>{e.message}</div>
+              {e.url && <div style={{ fontSize: 12, color: colors.gray }}>{e.url}</div>}
+              {e.stack && <pre style={{ fontSize: 11, color: colors.gray, whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{e.stack.slice(0, 600)}</pre>}
+            </div>
+          ))}
+        </div>
+      )}
+
     </section>
   );
 }
@@ -830,4 +915,9 @@ function LimitBar({ label, used, total }: { label: string; used: number; total: 
       </div>
     </div>
   );
+}
+
+function changePct(current: number, previous: number): number {
+  if (previous <= 0) return 0;
+  return Math.round(((current - previous) / previous) * 100);
 }

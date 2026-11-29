@@ -70,6 +70,26 @@ export function App() {
     return () => window.clearInterval(id);
   }, [user, tab]);
 
+  // Ошибки браузера отправляем в админ-панель
+  useEffect(() => {
+    const seen = new Set<string>();
+    const send = (message: string, stack?: string) => {
+      const key = message.slice(0, 200);
+      if (seen.has(key)) return;
+      seen.add(key);
+      void request("/api/errors", "POST", { message, stack, url: window.location.href }).catch(() => undefined);
+    };
+    const onError = (e: ErrorEvent) => send(e.message || "Ошибка", (e.error as Error | undefined)?.stack);
+    const onReject = (e: PromiseRejectionEvent) =>
+      send(String((e.reason as Error | undefined)?.message ?? e.reason ?? "Ошибка"), (e.reason as Error | undefined)?.stack);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onReject);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onReject);
+    };
+  }, []);
+
   // Пока вкладка открыта и активна, раз в минуту сообщаем серверу о времени на сайте
   useEffect(() => {
     if (!user) return;

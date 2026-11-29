@@ -260,6 +260,9 @@ async function login(request: Request, env: Env): Promise<Response> {
   await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
     .bind(await sha256Hex(token), row.id, expires)
     .run();
+  await env.DB.prepare("INSERT INTO login_events (user_id, device) VALUES (?, ?)")
+    .bind(row.id, deviceLabel(request.headers.get("user-agent") ?? ""))
+    .run();
 
   return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row), permissions: await userPermissions(env, row) } });
 }
@@ -4725,6 +4728,65 @@ async function adminRecalcStorage(request: Request, env: Env): Promise<Response>
   return json({ ok: true, files, bytes: total });
 }
 
+async function adminLogins(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare(
+    `SELECT l.id, l.created_at, l.device, u.full_name AS name, u.role
+       FROM login_events l JOIN users u ON u.id = l.user_id
+      ORDER BY l.id DESC LIMIT 200`,
+  ).all();
+  return json({ logins: rows.results });
+}
+
+async function adminErrors(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare(
+    `SELECT e.id, e.message, e.stack, e.url, e.created_at, u.full_name AS name
+       FROM client_errors e LEFT JOIN users u ON u.id = e.user_id
+      ORDER BY e.id DESC LIMIT 200`,
+  ).all();
+  return json({ errors: rows.results });
+}
+
+async function adminClearErrors(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM client_errors").run();
+  return json({ ok: true });
+}
+
+async function clientError(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  const message = str(body.message, 1000) || "Ошибка";
+  const stack = str(body.stack, 4000) || null;
+  const url = str(body.url, 1000) || null;
+  const viewer = await currentUser(request, env);
+  await env.DB.prepare("INSERT INTO client_errors (user_id, message, stack, url) VALUES (?, ?, ?, ?)")
+    .bind(viewer?.id ?? null, message, stack, url)
+    .run();
+  return json({ ok: true });
+}
+
+async function adminExportUsers(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id").all<UserRow>();
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [
+    "id,email,phone,full_name,role,status,created_at",
+    ...rows.results.map((u) => [u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at].map(esc).join(",")),
+  ];
+  return new Response("\uFEFF" + lines.join("\n"), {
+    headers: {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": 'attachment; filename="users.csv"',
+      ...CORS,
+    },
+  });
+}
+
 async function adminCheckDb(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
@@ -4789,6 +4851,17 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
   const today = tomskDay();
   const weekStart = activityWeekStart();
   const monthStart = `${today.slice(0, 8)}01`;
+  const prevFrom = tomskDay(-27 * 86400000);
+  const prevTo = tomskDay(-14 * 86400000);
+  const prevCount = async (table: string) =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE substr(created_at, 1, 10) BETWEEN ? AND ?`).bind(prevFrom, prevTo).first<{ n: number }>())?.n ?? 0;
+  const prev = {
+    users: await prevCount("users"),
+    posts: await prevCount("posts"),
+    messages: await prevCount("messages"),
+    tasks: await prevCount("tasks"),
+    photos: await prevCount("album_photos"),
+  };
   const activity = {
     today: await activityRange(env, today, today),
     week: await activityRange(env, weekStart, today),
@@ -4797,6 +4870,7 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
   };
   return json({
     activity,
+    prev,
     summary,
     series: {
       users: await dailySeries(env, "users", 14),
@@ -5122,6 +5196,11 @@ export default {
       if (method === "POST" && path === "/api/admin/settings/check-yandex") return await adminCheckYandex(request, env);
       if (method === "POST" && path === "/api/admin/settings/check-db") return await adminCheckDb(request, env);
       if (method === "POST" && path === "/api/admin/settings/recalc-storage") return await adminRecalcStorage(request, env);
+      if (method === "GET" && path === "/api/admin/logins") return await adminLogins(request, env);
+      if (method === "GET" && path === "/api/admin/errors") return await adminErrors(request, env);
+      if (method === "DELETE" && path === "/api/admin/errors") return await adminClearErrors(request, env);
+      if (method === "POST" && path === "/api/errors") return await clientError(request, env);
+      if (method === "GET" && path === "/api/admin/export/users.csv") return await adminExportUsers(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

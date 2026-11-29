@@ -62,6 +62,18 @@ function authHeaders(): Record<string, string> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const res = await fetch(baseUrl() + path, { headers: authHeaders() });
+  if (!res.ok) throw new Error("Не удалось скачать файл");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function request(path: string, method = "GET", body?: unknown): Promise<{ status: number; data: any }> {
   const headers: Record<string, string> = { ...authHeaders() };
   if (body !== undefined) headers["content-type"] = "application/json";
