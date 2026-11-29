@@ -3672,6 +3672,7 @@ interface AlbumRow {
   created_by_name: string;
   created_at: string;
   photos_count: number;
+  yandex_folder: string | null;
 }
 
 interface PhotoRow {
@@ -3752,6 +3753,57 @@ async function yandexDelete(env: Env, path: string): Promise<void> {
   if (!res.ok && res.status !== 404) console.error("Yandex delete", res.status, await res.text());
 }
 
+// Имя папки альбома: убираем символы, недопустимые в путях Яндекс Диска
+function galleryFolderName(title: string): string {
+  const cleaned = title
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return cleaned || "Альбом";
+}
+
+async function yandexFolderExists(env: Env, path: string): Promise<boolean> {
+  const res = await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}&fields=name`, {
+    headers: yandexHeaders(env),
+  });
+  return res.ok;
+}
+
+async function yandexCreateFolder(env: Env, path: string): Promise<boolean> {
+  const res = await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}`, {
+    method: "PUT",
+    headers: yandexHeaders(env),
+  });
+  if (!res.ok && res.status !== 409) console.error("Yandex create folder", res.status, await res.text());
+  return res.ok || res.status === 409;
+}
+
+async function yandexMove(env: Env, from: string, to: string): Promise<boolean> {
+  const res = await fetch(
+    `${YANDEX_API}/resources/move?from=${encodeURIComponent(yandexDiskPath(from))}&path=${encodeURIComponent(yandexDiskPath(to))}&overwrite=false`,
+    { method: "POST", headers: yandexHeaders(env) },
+  );
+  if (!res.ok) {
+    console.error("Yandex move", res.status, await res.text());
+    return false;
+  }
+  return true;
+}
+
+// Папка альбома на Диске: имя как у альбома, создаём при первом обращении
+async function albumFolder(env: Env, album: AlbumRow): Promise<string> {
+  if (album.yandex_folder) return album.yandex_folder;
+  if (!yandexReady(env)) return YANDEX_ROOT;
+  await yandexEnsureFolder(env);
+  const base = galleryFolderName(album.title);
+  let path = `${YANDEX_ROOT}/${base}`;
+  if (await yandexFolderExists(env, path)) path = `${YANDEX_ROOT}/${base} (${album.id})`;
+  if (!(await yandexCreateFolder(env, path))) return YANDEX_ROOT;
+  await env.DB.prepare("UPDATE albums SET yandex_folder = ? WHERE id = ?").bind(path, album.id).run();
+  return path;
+}
+
 // Удаление файла фото: Яндекс Диск (yd:) или встроенное хранилище (kv:)
 async function removePhotoFile(env: Env, ref: string): Promise<void> {
   if (ref.startsWith("kv:")) {
@@ -3793,6 +3845,7 @@ async function listAlbums(request: Request, env: Env): Promise<Response> {
 async function albumRow(env: Env, id: number): Promise<AlbumRow | null> {
   return await env.DB.prepare(
     `SELECT a.id, a.title, a.description, a.cover_photo_id, a.upload_scope, a.created_by, a.created_at,
+            a.yandex_folder,
             u.full_name AS created_by_name,
             (SELECT COUNT(*) FROM album_photos p WHERE p.album_id = a.id) AS photos_count
        FROM albums a JOIN users u ON u.id = a.created_by WHERE a.id = ?`,
@@ -3813,7 +3866,11 @@ async function createAlbum(request: Request, env: Env): Promise<Response> {
   const res = await env.DB.prepare("INSERT INTO albums (title, description, upload_scope, created_by) VALUES (?, ?, ?, ?)")
     .bind(title, description, scope, user.id)
     .run();
-  return json({ album: await albumRow(env, Number(res.meta.last_row_id)) }, 201);
+  const id = Number(res.meta.last_row_id);
+  const created = await albumRow(env, id);
+  // На Яндекс Диске сразу появляется папка с названием альбома
+  if (created) await albumFolder(env, created);
+  return json({ album: await albumRow(env, id) }, 201);
 }
 
 async function getAlbum(request: Request, env: Env, id: number): Promise<Response> {
@@ -3866,6 +3923,16 @@ async function updateAlbum(request: Request, env: Env, id: number): Promise<Resp
   await env.DB.prepare("UPDATE albums SET title = ?, description = ?, upload_scope = ? WHERE id = ?")
     .bind(title, description, scope, id)
     .run();
+  if (album.yandex_folder && title !== album.title) {
+    const base = galleryFolderName(title);
+    let target = `${YANDEX_ROOT}/${base}`;
+    if (target !== album.yandex_folder) {
+      if (await yandexFolderExists(env, target)) target = `${YANDEX_ROOT}/${base} (${id})`;
+      if (await yandexMove(env, album.yandex_folder, target)) {
+        await env.DB.prepare("UPDATE albums SET yandex_folder = ? WHERE id = ?").bind(target, id).run();
+      }
+    }
+  }
   return json({ album: await albumRow(env, id) });
 }
 
@@ -3883,6 +3950,7 @@ async function deleteAlbum(request: Request, env: Env, id: number): Promise<Resp
       .all<{ id: number; drive_file_id: string }>()
   ).results;
   for (const p of photos) await removePhotoFile(env, p.drive_file_id);
+  if (album.yandex_folder) await yandexDelete(env, album.yandex_folder);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM album_photos WHERE album_id = ?").bind(id),
     env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(id),
@@ -3910,7 +3978,8 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   let storageRef: string;
   if (yandexReady(env)) {
     const ext = type === "image/png" ? ".png" : type === "image/webp" ? ".webp" : type === "image/gif" ? ".gif" : ".jpg";
-    const path = `${YANDEX_ROOT}/${key}${ext}`;
+    const folder = await albumFolder(env, album);
+    const path = `${folder}/${key}${ext}`;
     if (!(await yandexPut(env, path, type, bytes))) {
       return json({ error: "Яндекс Диск не принял файл, попробуйте ещё раз" }, 502);
     }
