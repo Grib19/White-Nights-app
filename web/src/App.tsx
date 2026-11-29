@@ -240,7 +240,7 @@ export function App() {
 function CommitteePage({ onChanged }: { onChanged: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
-  const [tab, setTab] = useState<"pending" | "users" | "important">("pending");
+  const [tab, setTab] = useState<"pending" | "users" | "important">("users");
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -261,8 +261,8 @@ function CommitteePage({ onChanged }: { onChanged: () => void }) {
   }
 
   const tabs: [typeof tab, string][] = [
-    ["pending", `Новые заявки (${pending.length})`],
     ["users", "Участники и роли"],
+    ["pending", `Новые заявки (${pending.length})`],
     ["important", "Право писать в «Важное»"],
   ];
 
