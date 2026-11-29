@@ -1,5 +1,6 @@
 import { CSSProperties, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { COMMITTEE_ROLES, User, downloadAttachment, request, uploadAttachment } from "../api";
+import { askAlert } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 const MAX_FILE = 20 * 1024 * 1024;
@@ -1284,7 +1285,7 @@ function Calendar({
     if (t.due_date === day) return;
     const { status, data } = await request(`/api/tasks/${t.id}/due`, "PUT", { due_date: day });
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось перенести задачу");
+    else void askAlert(data.error ?? "Не удалось перенести задачу");
   }
 
   function chipStyle(t: Task): CSSProperties {
@@ -1617,7 +1618,7 @@ async function removeTask(id: number, onDone: () => void) {
   if (!window.confirm("Удалить задачу? Комментарии и файл тоже удалятся.")) return;
   const { status, data } = await request(`/api/tasks/${id}`, "DELETE");
   if (status === 200) onDone();
-  else window.alert(data.error ?? "Не удалось удалить задачу");
+  else void askAlert(data.error ?? "Не удалось удалить задачу");
 }
 
 // Пункты меню «...» карточки на доске
@@ -2275,28 +2276,28 @@ function BoardGroupRow({
   async function setDoneTask(id: number, v: boolean) {
     const { status, data } = await request(`/api/tasks/${id}/status`, "PUT", { done: v });
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось отметить задачу");
+    else void askAlert(data.error ?? "Не удалось отметить задачу");
   }
 
   async function setListColor(color: string | null) {
     setColorListOpen(false);
     const { status, data } = await request(`/api/boards/${board.id}/columns/${column.id}`, "PUT", { color });
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось сменить цвет");
+    else void askAlert(data.error ?? "Не удалось сменить цвет");
   }
 
   async function setCardColor(id: number, color: string | null) {
     const { status, data } = await request(`/api/tasks/${id}/color`, "PUT", { color });
     setColorFor(null);
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось сменить цвет");
+    else void askAlert(data.error ?? "Не удалось сменить цвет");
   }
 
   async function removeCard(id: number) {
     if (!window.confirm("Убрать задачу с доски? Сама задача останется.")) return;
     const { status, data } = await request(`/api/boards/${board.id}/cards/${id}`, "DELETE");
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось убрать задачу");
+    else void askAlert(data.error ?? "Не удалось убрать задачу");
   }
 
   async function rename() {
@@ -2304,7 +2305,7 @@ function BoardGroupRow({
     if (!v || v === column.title) return;
     const { status, data } = await request(`/api/boards/${board.id}/columns/${column.id}`, "PUT", { title: v });
     if (status === 200) onChanged();
-    else window.alert(data.error ?? "Не удалось переименовать");
+    else void askAlert(data.error ?? "Не удалось переименовать");
   }
 
   const show = done ? mine.length > 0 : mine.length > 0 || cards.length === 0;
