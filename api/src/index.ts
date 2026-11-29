@@ -124,6 +124,8 @@ function str(value: unknown, max = 200): string {
 // ---------- пользователи и сессии ----------
 
 interface UserRow {
+  banned_until?: string | null;
+  ban_reason?: string | null;
   id: number;
   email: string;
   phone: string;
@@ -153,7 +155,7 @@ async function currentUser(request: Request, env: Env): Promise<UserRow | null> 
 
   const tokenHash = await sha256Hex(match[1]);
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at, s.expires_at
+    `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at, u.banned_until, u.ban_reason, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?`,
   )
@@ -238,7 +240,7 @@ async function login(request: Request, env: Env): Promise<Response> {
   const password = typeof body.password === "string" ? body.password : "";
 
   const row = await env.DB.prepare(
-    `SELECT id, email, phone, full_name, role, status, created_at, password_hash, password_salt
+    `SELECT id, email, phone, full_name, role, status, created_at, banned_until, ban_reason, password_hash, password_salt
        FROM users WHERE email = ?`,
   )
     .bind(email)
@@ -253,6 +255,10 @@ async function login(request: Request, env: Env): Promise<Response> {
       { error: "Аккаунт ещё не подтверждён комсоставом", status: row.status },
       403,
     );
+  }
+  if (row.banned_until && new Date(row.banned_until).getTime() > Date.now()) {
+    const until = row.banned_until.slice(0, 16).replace("T", " ");
+    return json({ error: `Доступ закрыт до ${until}`, reason: row.ban_reason ?? "" }, 403);
   }
 
   const token = randomToken();
@@ -343,7 +349,9 @@ const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "ap
 // Только подтверждённые участники
 async function approvedUser(request: Request, env: Env): Promise<UserRow | null> {
   const user = await currentUser(request, env);
-  return user && user.status === "approved" ? user : null;
+  if (!user || user.status !== "approved") return null;
+  if (user.banned_until && new Date(user.banned_until).getTime() > Date.now()) return null;
+  return user;
 }
 
 function isCommittee(user: UserRow): boolean {
@@ -720,7 +728,7 @@ async function listPosts(request: Request, env: Env): Promise<Response> {
               p.created_at, p.author_id, u.full_name AS author_name,
               (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comments_count
          FROM posts p JOIN users u ON u.id = p.author_id
-        WHERE p.section = ? AND (? = 0 OR p.id < ?)
+        WHERE p.section = ? AND p.hidden = 0 AND (? = 0 OR p.id < ?)
         ORDER BY p.id DESC LIMIT ?`,
     )
       .bind(section, before, before, limit + 1)
@@ -4896,6 +4904,325 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
   });
 }
 
+// ---------- Модерация, инструменты администратора и комсостава ----------
+
+async function moderator(request: Request, env: Env): Promise<UserRow | null> {
+  const user = await approvedUser(request, env);
+  if (!user) return null;
+  if (isAdminUser(env, user) || isCommittee(user)) return user;
+  return (await allowed(env, user, "users_approve")) ? user : null;
+}
+
+// Посты для модерации
+async function adminPosts(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.body, p.section, p.hidden, p.created_at, u.full_name AS author_name
+       FROM posts p JOIN users u ON u.id = p.author_id
+      ORDER BY p.id DESC LIMIT 100`,
+  ).all();
+  return json({ posts: rows.results });
+}
+
+async function adminHidePost(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const hidden = body.hidden === false ? 0 : 1;
+  const res = await env.DB.prepare("UPDATE posts SET hidden = ? WHERE id = ?").bind(hidden, id).run();
+  if (!res.meta?.changes) return json({ error: "Пост не найден" }, 404);
+  await logAdmin(env, me.id, "posts", `Пост ${id}: ${hidden ? "скрыт" : "показан"}`);
+  return json({ ok: true });
+}
+
+// Войти как участник
+async function adminImpersonate(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (id === me.id) return json({ error: "Это ваш аккаунт" }, 400);
+  const target = await env.DB.prepare(
+    "SELECT id, email, phone, full_name, role, status, created_at FROM users WHERE id = ?",
+  )
+    .bind(id)
+    .first<UserRow & { created_at: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (target.status !== "approved") return json({ error: "Аккаунт не подтверждён" }, 400);
+  const token = randomToken();
+  const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+    .bind(await sha256Hex(token), target.id, expires)
+    .run();
+  await env.DB.prepare("INSERT INTO impersonation_log (admin_id, user_id) VALUES (?, ?)").bind(me.id, target.id).run();
+  await logAdmin(env, me.id, "impersonate", `${target.full_name} (id ${target.id})`);
+  return json({ token, user: { ...publicUser(target), is_admin: false, permissions: await userPermissions(env, target) } });
+}
+
+// Шаблоны прав
+async function adminPresets(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare("SELECT id, name, data, created_at FROM permission_presets ORDER BY id DESC").all();
+  return json({ presets: rows.results });
+}
+
+async function adminSavePreset(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const name = str((await readJson(request)).name, 100);
+  if (!name) return json({ error: "Укажите название шаблона" }, 400);
+  const rows = await env.DB.prepare("SELECT role, feature, allowed FROM role_permissions").all<{ role: string; feature: string; allowed: number }>();
+  await env.DB.prepare("INSERT INTO permission_presets (name, data) VALUES (?, ?)").bind(name, JSON.stringify(rows.results)).run();
+  await logAdmin(env, me.id, "preset", `Сохранён шаблон ${name}`);
+  return json({ ok: true });
+}
+
+async function adminApplyPreset(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const row = await env.DB.prepare("SELECT name, data FROM permission_presets WHERE id = ?").bind(id).first<{ name: string; data: string }>();
+  if (!row) return json({ error: "Шаблон не найден" }, 404);
+  const list = JSON.parse(row.data) as { role: string; feature: string; allowed: number }[];
+  await env.DB.batch(
+    list.map((p) =>
+      env.DB.prepare(
+        "INSERT INTO role_permissions (role, feature, allowed) VALUES (?, ?, ?) ON CONFLICT(role, feature) DO UPDATE SET allowed = excluded.allowed",
+      ).bind(p.role, p.feature, p.allowed),
+    ),
+  );
+  await logAdmin(env, me.id, "preset", `Применён шаблон ${row.name}`);
+  return json({ ok: true });
+}
+
+async function adminDeletePreset(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM permission_presets WHERE id = ?").bind(id).run();
+  return json({ ok: true });
+}
+
+// Резервная копия: выгрузка основных таблиц и восстановление настроек
+async function adminBackup(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const all = async (sql: string) => (await env.DB.prepare(sql).all()).results;
+  const data = {
+    created_at: new Date().toISOString(),
+    users: await all("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id"),
+    posts: await all("SELECT id, author_id, section, body, created_at, hidden FROM posts ORDER BY id"),
+    comments: await all("SELECT id, post_id, author_id, body, created_at FROM comments ORDER BY id"),
+    tasks: await all("SELECT id, title, description, status, creator_id, assignee_id, for_all, created_at FROM tasks ORDER BY id"),
+    albums: await all("SELECT id, title, description, created_at FROM albums ORDER BY id"),
+    photos: await all("SELECT id, album_id, added_by, created_at FROM album_photos ORDER BY id"),
+    songs: await all("SELECT id, title, author, position FROM songs ORDER BY position"),
+    info: await all("SELECT slug, title, body FROM info_docs ORDER BY slug"),
+    settings: await all("SELECT key, value FROM app_settings"),
+    permissions: await all("SELECT role, feature, allowed FROM role_permissions"),
+  };
+  await logAdmin(env, me.id, "backup", "Выгружена резервная копия");
+  return json(data);
+}
+
+async function adminRestore(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  let restored = 0;
+  if (Array.isArray(body.settings)) {
+    for (const row of body.settings as { key: string; value: string }[]) {
+      if (!row?.key) continue;
+      await env.DB.prepare(
+        "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      ).bind(row.key, String(row.value ?? "")).run();
+      restored++;
+    }
+  }
+  if (Array.isArray(body.permissions)) {
+    for (const row of body.permissions as { role: string; feature: string; allowed: number }[]) {
+      await env.DB.prepare(
+        "INSERT INTO role_permissions (role, feature, allowed) VALUES (?, ?, ?) ON CONFLICT(role, feature) DO UPDATE SET allowed = excluded.allowed",
+      ).bind(row.role, row.feature, row.allowed ? 1 : 0).run();
+      restored++;
+    }
+  }
+  if (Array.isArray(body.info)) {
+    for (const row of body.info as { slug: string; title: string; body: string }[]) {
+      await env.DB.prepare("UPDATE info_docs SET body = ? WHERE slug = ?").bind(String(row.body ?? ""), row.slug).run();
+      restored++;
+    }
+  }
+  await logAdmin(env, me.id, "restore", `Восстановлено записей: ${restored}`);
+  return json({ ok: true, restored });
+}
+
+// Переименование песни
+async function updateSong(request: Request, env: Env, id: string): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const title = str(body.title, 200);
+  const author = str(body.author, 200);
+  if (!title) return json({ error: "Укажите название" }, 400);
+  await env.DB.prepare("UPDATE songs SET title = ?, author = ? WHERE id = ?").bind(title, author, id).run();
+  return json({ ok: true });
+}
+
+// Жалобы
+async function createReport(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const body = await readJson(request);
+  const type = body.target_type === "comment" ? "comment" : body.target_type === "message" ? "message" : body.target_type === "photo" ? "photo" : "post";
+  const targetId = Number(body.target_id);
+  if (!Number.isInteger(targetId) || targetId <= 0) return json({ error: "Неверная цель" }, 400);
+  await env.DB.prepare("INSERT INTO reports (target_type, target_id, reporter_id, reason) VALUES (?, ?, ?, ?)")
+    .bind(type, targetId, user.id, str(body.reason, 500))
+    .run();
+  return json({ ok: true });
+}
+
+async function committeeReports(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare(
+    `SELECT r.id, r.target_type, r.target_id, r.reason, r.status, r.created_at, u.full_name AS reporter
+       FROM reports r JOIN users u ON u.id = r.reporter_id
+      ORDER BY (r.status = 'open') DESC, r.id DESC LIMIT 200`,
+  ).all();
+  return json({ reports: rows.results });
+}
+
+async function deleteModerated(env: Env, type: string, id: number): Promise<void> {
+  if (type === "post") {
+    await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'post' AND target_id = ?").bind(id).run();
+    await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
+  } else if (type === "comment") {
+    await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'comment' AND target_id = ?").bind(id).run();
+    await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(id).run();
+  } else if (type === "message") {
+    await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'message' AND target_id = ?").bind(id).run();
+    await env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE chats SET pinned_message_id = NULL WHERE pinned_message_id = ?").bind(id).run();
+  } else if (type === "photo") {
+    const row = await env.DB.prepare("SELECT drive_file_id FROM album_photos WHERE id = ?").bind(id).first<{ drive_file_id: string }>();
+    if (row?.drive_file_id) {
+      await env.DB.prepare("DELETE FROM album_photos WHERE id = ?").bind(id).run();
+      await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'photo' AND target_id = ?").bind(id).run();
+      try {
+        await removePhotoFile(env, row.drive_file_id);
+      } catch {
+        // файл мог быть уже удалён
+      }
+    }
+  }
+}
+
+async function resolveReport(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const action = body.action === "delete" ? "delete" : "dismiss";
+  const row = await env.DB.prepare("SELECT target_type, target_id FROM reports WHERE id = ?")
+    .bind(id)
+    .first<{ target_type: string; target_id: number }>();
+  if (!row) return json({ error: "Жалоба не найдена" }, 404);
+  if (action === "delete") await deleteModerated(env, row.target_type, row.target_id);
+  await env.DB.prepare("UPDATE reports SET status = 'resolved', resolved_by = ?, resolved_at = ? WHERE id = ?")
+    .bind(me.id, new Date().toISOString(), id)
+    .run();
+  await logAdmin(env, me.id, "report", `Жалоба ${id}: ${action === "delete" ? "удалено" : "отклонено"}`);
+  return json({ ok: true });
+}
+
+// Бан на время
+async function committeeBan(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (id === Number(env.ADMIN_USER_ID)) return json({ error: "Администратора забанить нельзя" }, 403);
+  if (id === me.id) return json({ error: "Себя банить не нужно" }, 400);
+  const body = await readJson(request);
+  const hours = Math.min(24 * 30, Math.max(1, Number(body.hours) || 24));
+  const reason = str(body.reason, 300);
+  const until = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+  const res = await env.DB.prepare("UPDATE users SET banned_until = ?, ban_reason = ? WHERE id = ?")
+    .bind(until, reason, id)
+    .run();
+  if (!res.meta?.changes) return json({ error: "Участник не найден" }, 404);
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  await logAdmin(env, me.id, "ban", `id ${id} до ${until} (${reason})`);
+  return json({ ok: true, until });
+}
+
+async function committeeUnban(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("UPDATE users SET banned_until = NULL, ban_reason = NULL WHERE id = ?").bind(id).run();
+  await logAdmin(env, me.id, "ban", `id ${id}: бан снят`);
+  return json({ ok: true });
+}
+
+// Рассылка и шаблоны
+async function committeeBroadcast(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const title = str(body.title, 200);
+  const message = str(body.body, 1000);
+  if (!title || !message) return json({ error: "Заполните заголовок и текст" }, 400);
+  const audience = body.audience === "committee" ? "committee" : ROLES.includes(body.audience as Role) ? (body.audience as string) : "all";
+  const ids = (
+    await env.DB.prepare(
+      audience === "all"
+        ? "SELECT id FROM users WHERE status = 'approved'"
+        : audience === "committee"
+          ? `SELECT id FROM users WHERE status = 'approved' AND role IN (${COMMITTEE.map(() => "?").join(",")})`
+          : "SELECT id FROM users WHERE status = 'approved' AND role = ?",
+    )
+      .bind(...(audience === "all" ? [] : audience === "committee" ? COMMITTEE : [audience]))
+      .all<{ id: number }>()
+  ).results.map((r) => r.id);
+  await env.DB.prepare("INSERT INTO broadcasts (audience, title, body, created_by) VALUES (?, ?, ?, ?)")
+    .bind(audience, title, message, me.id)
+    .run();
+  if (ids.length) await notifyUsers(env, ids);
+  await logAdmin(env, me.id, "broadcast", `${audience}: ${title}`);
+  return json({ ok: true, sent: ids.length });
+}
+
+async function latestBroadcast(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const row = await env.DB.prepare(
+    `SELECT id, audience, title, body, created_at FROM broadcasts
+      WHERE audience = 'all' OR audience = ? OR (? = 'committee' AND audience = 'committee')
+      ORDER BY id DESC LIMIT 1`,
+  )
+    .bind(user.role, isCommittee(user) ? "committee" : "")
+    .first();
+  return json({ broadcast: row ?? null });
+}
+
+async function committeeTemplates(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const row = await env.DB.prepare("SELECT title, body FROM notification_templates WHERE key = 'broadcast'").first();
+  return json({ template: row ?? { title: "", body: "" } });
+}
+
+async function saveTemplate(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const title = str(body.title, 200);
+  const message = str(body.body, 1000);
+  await env.DB.prepare(
+    "INSERT INTO notification_templates (key, title, body) VALUES ('broadcast', ?, ?) ON CONFLICT(key) DO UPDATE SET title = excluded.title, body = excluded.body",
+  )
+    .bind(title, message)
+    .run();
+  return json({ ok: true });
+}
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -4917,7 +5244,7 @@ async function committeeUsers(request: Request, env: Env): Promise<Response> {
   const me = await committeeActor(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
   const rows = (
-    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id").all<UserRow>()
+    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at, banned_until, ban_reason FROM users ORDER BY id").all<UserRow>()
   ).results;
   return json({
     users: rows.map((u) => ({
@@ -4929,6 +5256,8 @@ async function committeeUsers(request: Request, env: Env): Promise<Response> {
       status: u.status,
       created_at: u.created_at,
       is_admin: isAdminUser(env, u),
+      banned_until: u.banned_until ?? null,
+      ban_reason: u.ban_reason ?? null,
     })),
     roles: ROLES,
   });
@@ -5146,6 +5475,7 @@ export default {
       if (method === "GET" && songAudioMatch) return await getSongAudio(request, env, songAudioMatch[1]);
       const songMatch = path.match(/^\/api\/songs\/([A-Za-z0-9_-]+)$/);
       if (method === "DELETE" && songMatch) return await deleteSong(request, env, songMatch[1]);
+      if (method === "PATCH" && songMatch) return await updateSong(request, env, songMatch[1]);
 
       if (method === "GET" && path === "/api/admin/members") return await listMembersAccess(request, env);
       const importantMatch = path.match(/^\/api\/admin\/users\/(\d+)\/important$/);
@@ -5201,6 +5531,31 @@ export default {
       if (method === "DELETE" && path === "/api/admin/errors") return await adminClearErrors(request, env);
       if (method === "POST" && path === "/api/errors") return await clientError(request, env);
       if (method === "GET" && path === "/api/admin/export/users.csv") return await adminExportUsers(request, env);
+      if (method === "GET" && path === "/api/admin/posts") return await adminPosts(request, env);
+      const hidePostMatch = path.match(/^\/api\/admin\/posts\/(\d+)\/hide$/);
+      if (method === "POST" && hidePostMatch) return await adminHidePost(request, env, Number(hidePostMatch[1]));
+      const impersonateMatch = path.match(/^\/api\/admin\/impersonate\/(\d+)$/);
+      if (method === "POST" && impersonateMatch) return await adminImpersonate(request, env, Number(impersonateMatch[1]));
+      if (method === "GET" && path === "/api/admin/presets") return await adminPresets(request, env);
+      if (method === "POST" && path === "/api/admin/presets") return await adminSavePreset(request, env);
+      const presetApplyMatch = path.match(/^\/api\/admin\/presets\/(\d+)\/apply$/);
+      if (method === "POST" && presetApplyMatch) return await adminApplyPreset(request, env, Number(presetApplyMatch[1]));
+      const presetMatch = path.match(/^\/api\/admin\/presets\/(\d+)$/);
+      if (method === "DELETE" && presetMatch) return await adminDeletePreset(request, env, Number(presetMatch[1]));
+      if (method === "GET" && path === "/api/admin/backup") return await adminBackup(request, env);
+      if (method === "POST" && path === "/api/admin/restore") return await adminRestore(request, env);
+      if (method === "POST" && path === "/api/reports") return await createReport(request, env);
+      if (method === "GET" && path === "/api/committee/reports") return await committeeReports(request, env);
+      const resolveReportMatch = path.match(/^\/api\/reports\/(\d+)\/resolve$/);
+      if (method === "POST" && resolveReportMatch) return await resolveReport(request, env, Number(resolveReportMatch[1]));
+      const banMatch = path.match(/^\/api\/committee\/users\/(\d+)\/(ban|unban)$/);
+      if (method === "POST" && banMatch) {
+        return banMatch[2] === "ban" ? await committeeBan(request, env, Number(banMatch[1])) : await committeeUnban(request, env, Number(banMatch[1]));
+      }
+      if (method === "POST" && path === "/api/committee/broadcast") return await committeeBroadcast(request, env);
+      if (method === "GET" && path === "/api/broadcast/latest") return await latestBroadcast(request, env);
+      if (method === "GET" && path === "/api/committee/templates") return await committeeTemplates(request, env);
+      if (method === "PUT" && path === "/api/committee/templates") return await saveTemplate(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

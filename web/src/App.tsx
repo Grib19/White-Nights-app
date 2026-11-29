@@ -29,6 +29,8 @@ export function App() {
   const [taskOpen, setTaskOpen] = useState(0);
   // Значок «Комсостав» в меню: сколько заявок ждут подтверждения
   const [pendingCount, setPendingCount] = useState(0);
+  // Последняя рассылка комсостава
+  const [broadcast, setBroadcast] = useState<{ id: number; title: string; body: string } | null>(null);
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
@@ -69,6 +71,18 @@ export function App() {
     }, 60000);
     return () => window.clearInterval(id);
   }, [user, tab]);
+
+  // Показываем последнюю рассылку, если её ещё не закрывали
+  useEffect(() => {
+    if (!user) return;
+    request("/api/broadcast/latest")
+      .then(({ status, data }) => {
+        if (status !== 200 || !data.broadcast) return;
+        const seen = Number(localStorage.getItem("broadcast_seen") ?? 0);
+        if (data.broadcast.id > seen) setBroadcast(data.broadcast);
+      })
+      .catch(() => undefined);
+  }, [user]);
 
   // Ошибки браузера отправляем в админ-панель
   useEffect(() => {
@@ -215,6 +229,41 @@ export function App() {
           </nav>
 
           <div style={{ flex: 1, minWidth: 0 }}>
+            {broadcast && (
+              <div style={{ ...card, marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <b>{broadcast.title}</b>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() => {
+                      localStorage.setItem("broadcast_seen", String(broadcast.id));
+                      setBroadcast(null);
+                    }}
+                  >
+                    Скрыть
+                  </button>
+                </div>
+                <div style={{ fontSize: 14, marginTop: 4, whiteSpace: "pre-wrap" }}>{broadcast.body}</div>
+              </div>
+            )}
+            {!user.is_admin && localStorage.getItem("admin_token_backup") && (
+              <div style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                <span>Вы вошли как {user.full_name}. Это режим просмотра.</span>
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), cursor: "pointer" }}
+                  onClick={() => {
+                    const t = localStorage.getItem("admin_token_backup");
+                    localStorage.removeItem("admin_token_backup");
+                    if (t) setToken(t);
+                    window.location.reload();
+                  }}
+                >
+                  Вернуться в админку
+                </button>
+              </div>
+            )}
             {tab === "feed" && <FeedPage viewer={user} />}
             {tab === "chats" && <ChatsPage viewer={user} />}
             {tab === "tasks" && <TasksPage viewer={user} onChanged={refreshBadge} />}
@@ -223,7 +272,7 @@ export function App() {
             {tab === "gallery" && <GalleryPage viewer={user} />}
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
-            {tab === "committee" && isCommittee && <CommitteePage onChanged={refreshPending} />}
+            {tab === "committee" && isCommittee && <CommitteePage viewer={user} onChanged={refreshPending} />}
             {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
         </div>
@@ -270,10 +319,17 @@ export function App() {
 }
 
 // Список заявок на подтверждение (только для комсостава)
-function CommitteePage({ onChanged }: { onChanged: () => void }) {
+function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
-  const [tab, setTab] = useState<"pending" | "users" | "important">("users");
+  const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast">("users");
+  const [reports, setReports] = useState<
+    { id: number; target_type: string; target_id: number; reason: string; status: string; created_at: string; reporter: string }[]
+  >([]);
+  const [bcAudience, setBcAudience] = useState("all");
+  const [bcTitle, setBcTitle] = useState("");
+  const [bcBody, setBcBody] = useState("");
+  const [bcNote, setBcNote] = useState("");
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -281,9 +337,28 @@ function CommitteePage({ onChanged }: { onChanged: () => void }) {
     else setMessage(data.error ?? "Не удалось загрузить список");
   }
 
+  async function loadReports() {
+    const { status, data } = await request("/api/committee/reports");
+    if (status === 200) setReports(data.reports ?? []);
+    else setMessage(data.error ?? "Не удалось загрузить жалобы");
+  }
+
+  async function loadTemplate() {
+    const { status, data } = await request("/api/committee/templates");
+    if (status === 200) {
+      setBcTitle(data.template?.title ?? "");
+      setBcBody(data.template?.body ?? "");
+    }
+  }
+
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (tab === "reports") void loadReports();
+    if (tab === "broadcast") void loadTemplate();
+  }, [tab]);
 
   async function decide(id: number, action: "approve" | "reject", role = "candidate") {
     const { status, data } = await request(`/api/admin/users/${id}/${action}`, "POST", { role });
@@ -293,10 +368,34 @@ function CommitteePage({ onChanged }: { onChanged: () => void }) {
     } else setMessage(data.error ?? "Не удалось выполнить действие");
   }
 
+  async function resolveReport(id: number, action: "delete" | "dismiss") {
+    const { status, data } = await request(`/api/reports/${id}/resolve`, "POST", { action });
+    if (status === 200) {
+      setMessage(action === "delete" ? "Удалено" : "Жалоба отклонена");
+      await loadReports();
+    } else setMessage(data.error ?? "Не получилось");
+  }
+
+  async function sendBroadcast() {
+    const { status, data } = await request("/api/committee/broadcast", "POST", {
+      audience: bcAudience,
+      title: bcTitle,
+      body: bcBody,
+    });
+    setBcNote(status === 200 ? `Отправлено: ${data.sent} участникам` : data.error ?? "Не получилось");
+  }
+
+  async function saveTemplate() {
+    const { status } = await request("/api/committee/templates", "PUT", { title: bcTitle, body: bcBody });
+    setBcNote(status === 200 ? "Шаблон сохранён" : "Не получилось сохранить");
+  }
+
   const tabs: [typeof tab, string][] = [
     ["users", "Участники и роли"],
     ["pending", `Новые заявки (${pending.length})`],
     ["important", "Право писать в «Важное»"],
+    ["reports", "Жалобы"],
+    ["broadcast", "Рассылка"],
   ];
 
   return (
@@ -310,6 +409,8 @@ function CommitteePage({ onChanged }: { onChanged: () => void }) {
         ))}
       </div>
 
+      {tab === "users" && <UsersPanel viewer={viewer} />}
+
       {tab === "pending" && (
         <>
           <h3 style={{ marginTop: 0 }}>Ждут подтверждения ({pending.length})</h3>
@@ -321,8 +422,74 @@ function CommitteePage({ onChanged }: { onChanged: () => void }) {
         </>
       )}
 
-      {tab === "users" && <UsersPanel />}
       {tab === "important" && <ImportantAccess />}
+
+      {tab === "reports" && (
+        <>
+          {reports.length === 0 && <p>Жалоб нет.</p>}
+          {reports.map((r) => (
+            <div key={r.id} style={{ ...card, marginBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <b>
+                  {r.target_type} #{r.target_id}
+                </b>
+                <span style={{ color: colors.gray }}>{r.created_at.replace("T", " ").slice(0, 16)}</span>
+              </div>
+              <div style={{ fontSize: 14, margin: "4px 0" }}>{r.reason || "(без причины)"}</div>
+              <div style={{ color: colors.gray, fontSize: 13 }}>Пожаловался: {r.reporter}</div>
+              {r.status === "open" ? (
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <button type="button" style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }} onClick={() => void resolveReport(r.id, "delete")}>
+                    Удалить
+                  </button>
+                  <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => void resolveReport(r.id, "dismiss")}>
+                    Отклонить
+                  </button>
+                </div>
+              ) : (
+                <div style={{ color: colors.gray, fontSize: 13 }}>Решено</div>
+              )}
+            </div>
+          ))}
+          {message && <p>{message}</p>}
+        </>
+      )}
+
+      {tab === "broadcast" && (
+        <div style={{ ...card }}>
+          <b>Рассылка</b>
+          <label style={{ display: "block", marginTop: 8 }}>
+            Кому
+            <select style={input} value={bcAudience} onChange={(e) => setBcAudience(e.target.value)}>
+              <option value="all">Всем</option>
+              <option value="committee">Комсоставу</option>
+              <option value="master">Мастерам</option>
+              <option value="commissar">Комиссарам</option>
+              <option value="commander">Командирам</option>
+              <option value="fighter">Бойцам</option>
+              <option value="candidate">Кандидатам</option>
+              <option value="press">Пресруку</option>
+            </select>
+          </label>
+          <label style={{ display: "block" }}>
+            Заголовок
+            <input style={input} value={bcTitle} onChange={(e) => setBcTitle(e.target.value)} maxLength={200} />
+          </label>
+          <label style={{ display: "block" }}>
+            Текст
+            <textarea style={{ ...input, minHeight: 90, fontFamily: "inherit" }} value={bcBody} onChange={(e) => setBcBody(e.target.value)} maxLength={1000} />
+          </label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void sendBroadcast()}>
+              Отправить
+            </button>
+            <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void saveTemplate()}>
+              Сохранить как шаблон
+            </button>
+          </div>
+          {bcNote && <p style={{ color: colors.yellow }}>{bcNote}</p>}
+        </div>
+      )}
     </section>
   );
 }

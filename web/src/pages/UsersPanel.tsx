@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request, roleLabel } from "../api";
+import { User, getToken, request, roleLabel, setToken } from "../api";
 import { card, colors, input, tabButton } from "../styles";
 
 interface PanelUser {
@@ -11,10 +11,12 @@ interface PanelUser {
   status: string;
   created_at: string;
   is_admin: boolean;
+  banned_until?: string | null;
+  ban_reason?: string | null;
 }
 
 // Участники и роли: один и тот же блок в «Комсоставе» и в админ-панели
-export function UsersPanel() {
+export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User; allowImpersonate?: boolean }) {
   const [users, setUsers] = useState<PanelUser[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -99,6 +101,55 @@ export function UsersPanel() {
                   }}
                 >
                   Заблокировать
+                </button>
+              )}
+              {u.banned_until && new Date(u.banned_until).getTime() > Date.now() ? (
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "6px 10px", color: "#34d399" }}
+                  onClick={() =>
+                    request(`/api/committee/users/${u.id}/unban`, "POST").then(({ status }) => {
+                      if (status === 200) void load();
+                    })
+                  }
+                >
+                  Разбанить
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }}
+                  onClick={() => {
+                    const hoursRaw = window.prompt("Забанить на сколько часов? (1–720)", "24");
+                    if (hoursRaw === null) return;
+                    const reason = window.prompt("Причина бана", "") ?? "";
+                    request(`/api/committee/users/${u.id}/ban`, "POST", { hours: Number(hoursRaw) || 24, reason }).then(({ status, data }) => {
+                      if (status === 200) void load();
+                      else setErr(data.error ?? "Не получилось");
+                    });
+                  }}
+                >
+                  Забанить
+                </button>
+              )}
+              {allowImpersonate && viewer?.is_admin && (
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "6px 10px" }}
+                  onClick={() => {
+                    if (!window.confirm(`Войти как ${u.full_name}? Вы вернётесь кнопкой вверху.`)) return;
+                    request(`/api/admin/impersonate/${u.id}`, "POST").then(({ status, data }) => {
+                      if (status !== 200) {
+                        setErr(data.error ?? "Не получилось");
+                        return;
+                      }
+                      localStorage.setItem("admin_token_backup", getToken() ?? "");
+                      setToken(data.token);
+                      window.location.href = "/";
+                    });
+                  }}
+                >
+                  Войти
                 </button>
               )}
               <button

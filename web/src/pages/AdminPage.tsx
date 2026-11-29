@@ -24,7 +24,7 @@ interface Panel {
   settings: { admin_user_id: string; storage: string; push: boolean; api: string };
 }
 
-type AdminTab = "users" | "matrix" | "stats" | "settings" | "log" | "logins" | "errors";
+type AdminTab = "users" | "matrix" | "stats" | "settings" | "log" | "logins" | "errors" | "content" | "tools";
 
 interface DayPoint {
   date: string;
@@ -98,6 +98,14 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [checkNote, setCheckNote] = useState("");
   const [logins, setLogins] = useState<{ id: number; created_at: string; device: string; name: string; role: string }[]>([]);
   const [errorRows, setErrorRows] = useState<{ id: number; message: string; stack: string | null; url: string | null; created_at: string; name: string | null }[]>([]);
+  const [postsList, setPostsList] = useState<{ id: number; body: string; section: string; hidden: number; created_at: string; author_name: string }[]>([]);
+  const [songsList, setSongsList] = useState<{ id: string; title: string; author: string }[]>([]);
+  const [albumsList, setAlbumsList] = useState<{ id: number; title: string }[]>([]);
+  const [infoDocs, setInfoDocs] = useState<{ slug: string; title: string; body: string }[]>([]);
+  const [infoSlug, setInfoSlug] = useState("");
+  const [infoBody, setInfoBody] = useState("");
+  const [presets, setPresets] = useState<{ id: number; name: string }[]>([]);
+  const [contentNote, setContentNote] = useState("");
 
   async function load() {
     try {
@@ -179,7 +187,35 @@ export function AdminPage({ viewer }: { viewer: User }) {
     void loadStats();
   }, []);
 
+  async function loadContent() {
+    const [p, s, a, i] = await Promise.all([
+      request("/api/admin/posts"),
+      request("/api/songs"),
+      request("/api/gallery/albums"),
+      request("/api/info"),
+    ]);
+    if (p.status === 200) setPostsList(p.data.posts ?? []);
+    if (s.status === 200) setSongsList(s.data.songs ?? []);
+    if (a.status === 200) setAlbumsList(a.data.albums ?? []);
+    if (i.status === 200) {
+      const docs = i.data.docs ?? [];
+      setInfoDocs(docs);
+      if (docs.length && !infoSlug) {
+        setInfoSlug(docs[0].slug);
+        const full = await request(`/api/info/${docs[0].slug}`);
+        setInfoBody(full.status === 200 ? full.data.doc?.body ?? "" : "");
+      }
+    }
+  }
+
+  async function loadPresets() {
+    const { status, data: d } = await request("/api/admin/presets");
+    if (status === 200) setPresets(d.presets ?? []);
+  }
+
   useEffect(() => {
+    if (tab === "content") void loadContent();
+    if (tab === "matrix") void loadPresets();
     if (tab === "settings") void loadSettings();
     if (tab === "logins") {
       request("/api/admin/logins").then(({ status, data: d }) => {
@@ -260,6 +296,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
             ["log", "Журнал"],
             ["logins", "Входы"],
             ["errors", "Ошибки"],
+            ["content", "Контент"],
+            ["tools", "Инструменты"],
           ] as [AdminTab, string][]
         ).map(([key, title]) => (
           <button key={key} type="button" style={tabButton(tab === key)} onClick={() => setTab(key)}>
@@ -282,7 +320,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
           >
             Скачать пользователей (CSV)
           </button>
-          <UsersPanel />
+          <UsersPanel viewer={viewer} allowImpersonate />
         </div>
       )}
 
@@ -341,6 +379,54 @@ export function AdminPage({ viewer }: { viewer: User }) {
               ))}
             </tbody>
           </table>
+
+          <div style={{ marginTop: 14, borderTop: `1px solid ${colors.field}`, paddingTop: 10 }}>
+            <b>Шаблоны прав</b>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>
+              <button
+                type="button"
+                style={{ ...tabButton(false), padding: "6px 10px" }}
+                onClick={() => {
+                  const name = window.prompt("Название шаблона", "Мой набор");
+                  if (!name) return;
+                  request("/api/admin/presets", "POST", { name }).then(({ status }) => {
+                    if (status === 200) void loadPresets();
+                  });
+                }}
+              >
+                Сохранить текущие как шаблон
+              </button>
+            </div>
+            {presets.map((p) => (
+              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
+                <span>{p.name}</span>
+                <span style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() => {
+                      if (window.confirm(`Применить шаблон «${p.name}»?`))
+                        request(`/api/admin/presets/${p.id}/apply`, "POST").then(({ status }) => {
+                          if (status === 200) {
+                            void load();
+                            void loadPresets();
+                          }
+                        });
+                    }}
+                  >
+                    Применить
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                    onClick={() => request(`/api/admin/presets/${p.id}`, "DELETE").then(() => void loadPresets())}
+                  >
+                    Удалить
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -708,6 +794,179 @@ export function AdminPage({ viewer }: { viewer: User }) {
               {e.stack && <pre style={{ fontSize: 11, color: colors.gray, whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{e.stack.slice(0, 600)}</pre>}
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === "content" && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ ...card }}>
+            <b>Посты</b>
+            {postsList.length === 0 && <p style={{ color: colors.gray }}>Постов нет.</p>}
+            {postsList.map((p) => (
+              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderBottom: `1px solid ${colors.field}` }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, color: colors.gray }}>
+                    {p.author_name} · {whenText(p.created_at)} {p.section === "important" ? "· Важное" : ""}
+                  </div>
+                  <div style={{ fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 520 }}>
+                    {p.body || "(без текста)"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "4px 10px", flexShrink: 0 }}
+                  onClick={() =>
+                    request(`/api/admin/posts/${p.id}/hide`, "POST", { hidden: p.hidden !== 1 }).then(({ status }) => {
+                      if (status === 200) void loadContent();
+                    })
+                  }
+                >
+                  {p.hidden === 1 ? "Показать" : "Скрыть"}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Музыка</b>
+            {songsList.length === 0 && <p style={{ color: colors.gray }}>Песен нет.</p>}
+            {songsList.map((s) => (
+              <div key={s.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: `1px solid ${colors.field}` }}>
+                <span>
+                  {s.title} <span style={{ color: colors.gray }}>{s.author}</span>
+                </span>
+                <span style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() => {
+                      const title = window.prompt("Новое название", s.title);
+                      if (title === null) return;
+                      const author = window.prompt("Автор", s.author) ?? s.author;
+                      request(`/api/songs/${s.id}`, "PATCH", { title, author }).then(({ status }) => {
+                        if (status === 200) void loadContent();
+                      });
+                    }}
+                  >
+                    Изменить
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                    onClick={() => {
+                      if (window.confirm(`Удалить «${s.title}»?`))
+                        request(`/api/songs/${s.id}`, "DELETE").then(({ status }) => {
+                          if (status === 200) void loadContent();
+                        });
+                    }}
+                  >
+                    Удалить
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Галерея</b>
+            {albumsList.length === 0 && <p style={{ color: colors.gray }}>Альбомов нет.</p>}
+            {albumsList.map((a) => (
+              <div key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: `1px solid ${colors.field}` }}>
+                <span>{a.title}</span>
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                  onClick={() => {
+                    if (window.confirm(`Удалить альбом «${a.title}» со всеми фото?`))
+                      request(`/api/gallery/albums/${a.id}`, "DELETE").then(({ status }) => {
+                        if (status === 200) void loadContent();
+                      });
+                  }}
+                >
+                  Удалить
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Информация</b>
+            <select
+              style={{ ...input, marginTop: 6 }}
+              value={infoSlug}
+              onChange={(e) => {
+                const slug = e.target.value;
+                setInfoSlug(slug);
+                setInfoBody("");
+                request(`/api/info/${slug}`).then(({ status, data: d }) => {
+                  if (status === 200) setInfoBody(d.doc?.body ?? "");
+                });
+              }}
+            >
+              {infoDocs.map((d) => (
+                <option key={d.slug} value={d.slug}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+            <textarea
+              style={{ ...input, minHeight: 160, fontFamily: "inherit" }}
+              value={infoBody}
+              onChange={(e) => setInfoBody(e.target.value)}
+            />
+            <button
+              type="button"
+              style={{ ...button, width: "auto", padding: "8px 14px" }}
+              onClick={() =>
+                request(`/api/info/${infoSlug}`, "PUT", { body: infoBody }).then(({ status, data: d }) => {
+                  setContentNote(status === 200 ? "Сохранено" : d.error ?? "Не удалось сохранить");
+                })
+              }
+            >
+              Сохранить раздел
+            </button>
+            {contentNote && <p style={{ color: colors.yellow }}>{contentNote}</p>}
+          </div>
+        </div>
+      )}
+
+      {tab === "tools" && (
+        <div style={{ ...card }}>
+          <b>Резервная копия</b>
+          <p style={{ color: colors.gray, fontSize: 14 }}>
+            Скачивается JSON с пользователями, постами, комментариями, задачами, альбомами, песнями, текстами, правами и настройками.
+            Восстановление применяет настройки, права и тексты «Информации».
+          </p>
+          <button
+            type="button"
+            style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 10 }}
+            onClick={() => void downloadFile("/api/admin/backup", "backup.json").catch(() => setContentNote("Не удалось скачать"))}
+          >
+            Скачать резервную копию
+          </button>
+          <div style={{ fontSize: 14, marginBottom: 6 }}>Восстановить из файла</div>
+          <input
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              file.text().then(async (text) => {
+                try {
+                  const data = JSON.parse(text);
+                  const res = await request("/api/admin/restore", "POST", {
+                    settings: data.settings,
+                    permissions: data.permissions,
+                    info: data.info,
+                  });
+                  setContentNote(res.status === 200 ? `Восстановлено записей: ${res.data.restored}` : res.data.error ?? "Ошибка");
+                } catch {
+                  setContentNote("Файл не похож на резервную копию");
+                }
+              });
+            }}
+          />
+          {contentNote && <p style={{ color: colors.yellow }}>{contentNote}</p>}
         </div>
       )}
 
