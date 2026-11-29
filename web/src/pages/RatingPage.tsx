@@ -298,6 +298,22 @@ export function RatingPage({ viewer }: { viewer: User }) {
                   <div style={{ marginTop: 8, color: colors.gray, fontSize: 13 }}>
                     Отметьте участников и поставьте оценки (0–5). Кто не отмечен — в событие не попадает.
                   </div>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, color: colors.gray, fontSize: 12 }}>
+                    <span style={{ minWidth: 220, flex: 1 }}>Участник</span>
+                    <span style={{ width: 150 }}>Посещение</span>
+                    <span style={{ width: 64, textAlign: "center" }} title="Активность в штабе">
+                      Актив.
+                    </span>
+                    <span style={{ width: 64, textAlign: "center" }} title="Помощь комсоставу">
+                      Помощь
+                    </span>
+                    <span style={{ width: 64, textAlign: "center" }} title="Соблюдение правил">
+                      Правила
+                    </span>
+                    <span style={{ width: 64, textAlign: "center" }} title="Коммуникация с отрядами">
+                      Коммун.
+                    </span>
+                  </div>
                   {users.map((u) => {
                     const r = rowOf(u.id);
                     const on = rows[u.id] !== undefined;
@@ -321,8 +337,16 @@ export function RatingPage({ viewer }: { viewer: User }) {
                         {(["activity", "help", "rules", "communication"] as const).map((key) => (
                           <input
                             key={key}
-                            title={key}
-                            style={{ ...input, width: 54, marginBottom: 0 }}
+                            title={
+                              key === "activity"
+                                ? "Активность в штабе"
+                                : key === "help"
+                                  ? "Помощь комсоставу"
+                                  : key === "rules"
+                                    ? "Соблюдение правил"
+                                    : "Коммуникация с отрядами"
+                            }
+                            style={{ ...input, width: 64, marginBottom: 0 }}
                             type="number"
                             min={0}
                             max={5}
