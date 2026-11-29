@@ -469,15 +469,23 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
 
   const monthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
   const monthKey = `${trYear}-${String(trMonth).padStart(2, "0")}`;
-  const monthOps = (treasury?.ops ?? []).filter((o) => o.date.startsWith(monthKey));
-  const mIncome = monthOps.filter((o) => o.type === "income").reduce((sum, o) => sum + o.amount, 0);
-  const mExpense = monthOps
-    .filter((o) => o.type === "expense" || o.type === "paid")
-    .reduce((sum, o) => sum + o.amount, 0);
-  const mBalance = mIncome - mExpense;
-  const mDebt = monthOps.filter((o) => o.type === "debt").reduce((sum, o) => sum + o.amount, 0);
-  const mPaid = monthOps.filter((o) => o.type === "paid").reduce((sum, o) => sum + o.amount, 0);
-  const mOwed = mDebt - mPaid;
+  const allOps = treasury?.ops ?? [];
+  const monthOps = allOps.filter((o) => o.date.startsWith(monthKey));
+  const beforeOps = allOps.filter((o) => o.date.slice(0, 7) < monthKey);
+  const sumType = (list: typeof allOps, type: string) =>
+    list.filter((o) => o.type === type).reduce((sum, o) => sum + o.amount, 0);
+
+  const mIncome = sumType(monthOps, "income");
+  const mExpense = sumType(monthOps, "expense") + sumType(monthOps, "paid");
+  const mDebt = sumType(monthOps, "debt");
+  const mPaid = sumType(monthOps, "paid");
+
+  // Перенос с прошлых месяцев: остаток и остаток долга
+  const carry = sumType(beforeOps, "income") - sumType(beforeOps, "expense") - sumType(beforeOps, "paid");
+  const owedCarry = sumType(beforeOps, "debt") - sumType(beforeOps, "paid");
+
+  const mBalance = carry + mIncome - mExpense;
+  const mOwed = owedCarry + mDebt - mPaid;
 
   const flags = viewer.features ?? {};
   const testMark = (id: string) => (flags[id] === "testing" ? " · тест" : "");
@@ -586,6 +594,8 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
                 <div style={{ ...card, marginBottom: 0, minWidth: 230 }}>
                   <b>Бюджет на {monthNames[trMonth - 1]}</b>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 12px", marginTop: 8 }}>
+                    <span style={{ background: "rgba(148,163,184,0.18)", padding: "4px 8px", borderRadius: 4 }}>Перенос с прошлого</span>
+                    <b style={{ textAlign: "right" }}>{carry}</b>
                     <span style={{ background: "rgba(96,165,250,0.18)", padding: "4px 8px", borderRadius: 4 }}>Доходы</span>
                     <b style={{ textAlign: "right" }}>{mIncome}</b>
                     <span style={{ background: "rgba(255,138,138,0.18)", padding: "4px 8px", borderRadius: 4 }}>Расходы</span>
