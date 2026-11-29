@@ -190,7 +190,9 @@ export function App() {
       ["info", "Информация"],
     ];
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
-    tabList.push(["rating", "Статистика"]);
+    if (user.features?.rating) {
+      tabList.push(["rating", user.features.rating === "testing" ? "Статистика · тест" : "Статистика"]);
+    }
     if (user.is_admin) tabList.push(["admin", "Админ-панель"]);
 
     return (
