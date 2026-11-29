@@ -118,9 +118,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
   }
 
   async function saveEvent() {
-    const entries = users
-      .map((u) => ({ user_id: u.id, ...rowOf(u.id) }))
-      .filter((e) => rows[e.user_id]);
+    const entries = users.map((u) => ({ user_id: u.id, ...rowOf(u.id) }));
     const { status, data: d } = await request("/api/rating/events", "POST", {
       date: eventDate,
       title: eventTitle,
@@ -259,7 +257,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
                     <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="Название события" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
                   </div>
                   <div style={{ marginTop: 8, color: colors.gray, fontSize: 13 }}>
-                    Отметьте участников и поставьте оценки (0–5). Кто не отмечен — в событие не попадает.
+                    Все участники попадают в событие. Укажите посещение и оценки (0–5); «не был» даёт −1 балл.
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, color: colors.gray, fontSize: 12 }}>
                     <span style={{ minWidth: 220, flex: 1 }}>Участник</span>
@@ -279,19 +277,10 @@ export function RatingPage({ viewer }: { viewer: User }) {
                   </div>
                   {users.map((u) => {
                     const r = rowOf(u.id);
-                    const on = rows[u.id] !== undefined;
                     return (
                       <div key={u.id} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "4px 0", borderBottom: `1px solid ${colors.field}` }}>
-                        <label style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 220, flex: 1 }}>
-                          <input type="checkbox" checked={on} onChange={(e) => setRows((cur) => {
-                            const next = { ...cur };
-                            if (e.target.checked) next[u.id] = { attendance: "present", activity: "0", help: "0", rules: "0", communication: "0" };
-                            else delete next[u.id];
-                            return next;
-                          })} />
-                          {u.full_name}
-                        </label>
-                        <select style={{ ...input, width: 150, marginBottom: 0 }} value={r.attendance} disabled={!on} onChange={(e) => setRow(u.id, { attendance: e.target.value })}>
+                        <span style={{ minWidth: 220, flex: 1 }}>{u.full_name}</span>
+                        <select style={{ ...input, width: 150, marginBottom: 0 }} value={r.attendance} onChange={(e) => setRow(u.id, { attendance: e.target.value })}>
                           <option value="present">Был</option>
                           <option value="late">Опоздал</option>
                           <option value="excused">По уваж. причине</option>
@@ -314,7 +303,6 @@ export function RatingPage({ viewer }: { viewer: User }) {
                             min={0}
                             max={5}
                             value={r[key]}
-                            disabled={!on}
                             onChange={(e) => setRow(u.id, { [key]: e.target.value })}
                           />
                         ))}
