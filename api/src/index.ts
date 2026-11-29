@@ -4404,6 +4404,107 @@ async function adminSetPermission(request: Request, env: Env): Promise<Response>
   return json({ ok: true });
 }
 
+// ---------- Активность: заходы, устройства, время ----------
+// Время считаем по сигналу из открытой вкладки раз в минуту.
+// День — по времени Томска (UTC+7), неделя начинается с понедельника.
+
+const ACTIVITY_PING_MAX = 120;
+
+function tomskDay(offsetMs = 0): string {
+  return new Date(Date.now() + 7 * 3600 * 1000 + offsetMs).toISOString().slice(0, 10);
+}
+
+function activityWeekStart(): string {
+  const now = new Date(Date.now() + 7 * 3600 * 1000);
+  const dow = now.getUTCDay(); // 0 — воскресенье
+  const shift = (dow + 6) % 7; // понедельник = 0
+  return new Date(now.getTime() - shift * 86400000).toISOString().slice(0, 10);
+}
+
+function deviceLabel(ua: string): string {
+  const s = ua.toLowerCase();
+  let os = "другая";
+  if (/iphone|ipod/.test(s)) os = "iOS";
+  else if (/ipad/.test(s)) os = "iPadOS";
+  else if (/android/.test(s)) os = "Android";
+  else if (/windows/.test(s)) os = "Windows";
+  else if (/mac os|macintosh/.test(s)) os = "macOS";
+  else if (/linux/.test(s)) os = "Linux";
+  let type = "компьютер";
+  if (/ipad|tablet/.test(s) || (/android/.test(s) && !/mobile/.test(s))) type = "планшет";
+  else if (/iphone|ipod|android|mobile/.test(s)) type = "телефон";
+  return `${type} · ${os}`;
+}
+
+async function activityPing(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const body = await readJson(request);
+  let seconds = Number(body.seconds ?? 60);
+  if (!Number.isFinite(seconds)) seconds = 60;
+  seconds = Math.min(ACTIVITY_PING_MAX, Math.max(1, Math.round(seconds)));
+  const day = tomskDay();
+  const device = deviceLabel(request.headers.get("user-agent") ?? "");
+  await env.DB.prepare(
+    `INSERT INTO activity (user_id, day, device, seconds) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, day, device) DO UPDATE SET seconds = seconds + excluded.seconds`,
+  )
+    .bind(user.id, day, device, seconds)
+    .run();
+  return json({ ok: true });
+}
+
+interface ActivityRange {
+  users: number;
+  seconds: number;
+  byUser: { name: string; n: number }[];
+  devices: { name: string; n: number }[];
+}
+
+async function activityRange(env: Env, from: string, to: string): Promise<ActivityRange> {
+  const users = (await env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM activity WHERE day BETWEEN ? AND ?").bind(from, to).first<{ n: number }>())?.n ?? 0;
+  const seconds = (await env.DB.prepare("SELECT COALESCE(SUM(seconds), 0) AS n FROM activity WHERE day BETWEEN ? AND ?").bind(from, to).first<{ n: number }>())?.n ?? 0;
+  const byUser = (
+    await env.DB.prepare(
+      `SELECT u.full_name AS name, SUM(a.seconds) AS n
+         FROM activity a JOIN users u ON u.id = a.user_id
+        WHERE a.day BETWEEN ? AND ?
+        GROUP BY a.user_id ORDER BY n DESC LIMIT 200`,
+    )
+      .bind(from, to)
+      .all<{ name: string; n: number }>()
+  ).results;
+  const devices = (
+    await env.DB.prepare(
+      `SELECT device AS name, COUNT(DISTINCT user_id) AS n
+         FROM activity WHERE day BETWEEN ? AND ?
+        GROUP BY device ORDER BY n DESC`,
+    )
+      .bind(from, to)
+      .all<{ name: string; n: number }>()
+  ).results;
+  return { users, seconds, byUser, devices };
+}
+
+async function activityDaily(env: Env, days: number): Promise<{ date: string; users: number; seconds: number }[]> {
+  const list: string[] = [];
+  for (let i = days - 1; i >= 0; i--) list.push(tomskDay(-i * 86400000));
+  const rows = (
+    await env.DB.prepare(
+      `SELECT day, COUNT(DISTINCT user_id) AS users, SUM(seconds) AS seconds
+         FROM activity WHERE day >= ? GROUP BY day`,
+    )
+      .bind(list[0])
+      .all<{ day: string; users: number; seconds: number }>()
+  ).results;
+  const map = new Map(rows.map((r) => [r.day, r]));
+  return list.map((date) => ({
+    date,
+    users: map.get(date)?.users ?? 0,
+    seconds: map.get(date)?.seconds ?? 0,
+  }));
+}
+
 // ---------- Настройки приложения ----------
 async function appSetting(env: Env, key: string, fallback = ""): Promise<string> {
   const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?").bind(key).first<{ value: string }>();
@@ -4567,7 +4668,17 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
     log: await count("SELECT COUNT(*) AS n FROM admin_log"),
   };
   const top = async (sql: string) => (await env.DB.prepare(sql).all<{ name: string; n: number }>()).results;
+  const today = tomskDay();
+  const weekStart = activityWeekStart();
+  const monthStart = `${today.slice(0, 8)}01`;
+  const activity = {
+    today: await activityRange(env, today, today),
+    week: await activityRange(env, weekStart, today),
+    month: await activityRange(env, monthStart, today),
+    daily: await activityDaily(env, 14),
+  };
   return json({
+    activity,
     summary,
     series: {
       users: await dailySeries(env, "users", 14),
@@ -4887,6 +4998,7 @@ export default {
       }
 
       if (method === "GET" && path === "/api/admin/stats") return await adminStats(request, env);
+      if (method === "POST" && path === "/api/activity/ping") return await activityPing(request, env);
       if (method === "GET" && path === "/api/admin/settings") return await adminSettings(request, env);
       if (method === "PUT" && path === "/api/admin/settings") return await adminSaveSettings(request, env);
       if (method === "POST" && path === "/api/admin/settings/check-yandex") return await adminCheckYandex(request, env);

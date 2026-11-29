@@ -70,6 +70,19 @@ export function App() {
     return () => window.clearInterval(id);
   }, [user, tab]);
 
+  // Пока вкладка открыта и активна, раз в минуту сообщаем серверу о времени на сайте
+  useEffect(() => {
+    if (!user) return;
+    const ping = () => {
+      if (document.visibilityState === "visible") {
+        void request("/api/activity/ping", "POST", { seconds: 60 }).catch(() => undefined);
+      }
+    };
+    ping();
+    const id = window.setInterval(ping, 60000);
+    return () => window.clearInterval(id);
+  }, [user]);
+
   // Если токен сохранён, проверяем, что он ещё действует
   useEffect(() => {
     if (!getToken()) return;

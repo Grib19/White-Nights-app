@@ -31,10 +31,25 @@ interface DayPoint {
   n: number;
 }
 
+interface ActivityRangeData {
+  users: number;
+  seconds: number;
+  byUser: { name: string; n: number }[];
+  devices: { name: string; n: number }[];
+}
+
+interface ActivityData {
+  today: ActivityRangeData;
+  week: ActivityRangeData;
+  month: ActivityRangeData;
+  daily: { date: string; users: number; seconds: number }[];
+}
+
 interface StatsPayload {
   summary: Record<string, number>;
   series: Record<string, DayPoint[]>;
   top: Record<string, { name: string; n: number }[]>;
+  activity: ActivityData;
 }
 
 interface AdminSettingsData {
@@ -61,6 +76,8 @@ interface StatCard {
   series?: string;
   rows?: string;
   rowsTitle?: string;
+  format?: "time";
+  kind?: "visits" | "device" | "timeDay" | "timeWeek" | "timeMonth";
 }
 
 // Панель администратора: доступна только аккаунту из ADMIN_USER_ID
@@ -157,7 +174,13 @@ export function AdminPage({ viewer }: { viewer: User }) {
   }
 
   const s = statsData?.summary ?? {};
+  const a = statsData?.activity;
   const cards: StatCard[] = [
+    { key: "visits", title: "Заходы сегодня", value: a?.today?.users ?? 0, text: "Уникальных участников за сегодня", kind: "visits" },
+    { key: "devices", title: "Устройства", value: a?.month?.devices.length ?? 0, text: "Типов устройств за месяц", kind: "device" },
+    { key: "timeDay", title: "Время за день", value: a?.today?.seconds ?? 0, text: "Суммарное время на сайте сегодня", format: "time", kind: "timeDay" },
+    { key: "timeWeek", title: "Время за неделю", value: a?.week?.seconds ?? 0, text: "С понедельника", format: "time", kind: "timeWeek" },
+    { key: "timeMonth", title: "Время за месяц", value: a?.month?.seconds ?? 0, text: "С 1-го числа", format: "time", kind: "timeMonth" },
     { key: "users", title: "Пользователи", value: s.users ?? 0, text: "Всего аккаунтов в приложении", series: "users" },
     { key: "approved", title: "Подтверждены", value: s.approved ?? 0, text: "Участники с доступом" },
     { key: "pending", title: "Ждут подтверждения", value: s.pending ?? 0, text: "Новые заявки" },
@@ -278,7 +301,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 style={{ ...card, marginBottom: 0, padding: 14, textAlign: "left", cursor: "pointer", border: `1px solid ${colors.field}` }}
               >
                 <div style={{ color: colors.gray, fontSize: 13 }}>{c.title}</div>
-                <div style={{ fontSize: 26, fontWeight: 700 }}>{c.value}</div>
+                <div style={{ fontSize: 26, fontWeight: 700 }}>{c.format === "time" ? formatMinutes(c.value) : c.value}</div>
                 <div style={{ color: colors.blue, fontSize: 12 }}>подробнее →</div>
               </button>
             ))}
@@ -301,7 +324,9 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 Закрыть
               </button>
             </div>
-            <div style={{ fontSize: 40, fontWeight: 700, marginTop: 6 }}>{detail.value}</div>
+            <div style={{ fontSize: 40, fontWeight: 700, marginTop: 6 }}>
+              {detail.format === "time" ? formatMinutes(detail.value) : detail.value}
+            </div>
             <p style={{ color: colors.gray, marginTop: 0 }}>{detail.text}</p>
             {detail.series && statsData?.series[detail.series] && (
               <>
@@ -316,6 +341,77 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 total={detail.value}
                 percent={detail.rows === "reactions"}
               />
+            )}
+
+            {detail.kind === "visits" && statsData?.activity && (
+              <>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", color: colors.gray, fontSize: 14, margin: "10px 0 6px" }}>
+                  <span>
+                    Сегодня: <b style={{ color: colors.white }}>{statsData.activity.today.users}</b>
+                  </span>
+                  <span>
+                    На этой неделе: <b style={{ color: colors.white }}>{statsData.activity.week.users}</b>
+                  </span>
+                  <span>
+                    В этом месяце: <b style={{ color: colors.white }}>{statsData.activity.month.users}</b>
+                  </span>
+                </div>
+                <div style={{ color: colors.gray, fontSize: 13, marginBottom: 4 }}>Уникальные участники по дням</div>
+                <BarChart series={statsData.activity.daily.map((d) => ({ date: d.date, n: d.users }))} />
+              </>
+            )}
+
+            {detail.kind === "device" && statsData?.activity && (
+              <TopRows
+                title="Устройства за месяц (по числу участников)"
+                rows={statsData.activity.month.devices}
+                total={statsData.activity.month.users}
+                percent
+              />
+            )}
+
+            {detail.kind === "timeDay" && statsData?.activity && (
+              <TopRows
+                title="Время по участникам за сегодня"
+                rows={statsData.activity.today.byUser}
+                total={statsData.activity.today.seconds}
+                percent
+                format="time"
+              />
+            )}
+
+            {detail.kind === "timeWeek" && statsData?.activity && (
+              <>
+                <div style={{ color: colors.gray, fontSize: 13, margin: "10px 0 4px" }}>Минуты по дням (14 дней)</div>
+                <BarChart
+                  series={statsData.activity.daily.map((d) => ({ date: d.date, n: Math.round(d.seconds / 60) }))}
+                  unit=" мин"
+                />
+                <TopRows
+                  title="Время по участникам за неделю"
+                  rows={statsData.activity.week.byUser}
+                  total={statsData.activity.week.seconds}
+                  percent
+                  format="time"
+                />
+              </>
+            )}
+
+            {detail.kind === "timeMonth" && statsData?.activity && (
+              <>
+                <div style={{ color: colors.gray, fontSize: 13, margin: "10px 0 4px" }}>Минуты по дням (14 дней)</div>
+                <BarChart
+                  series={statsData.activity.daily.map((d) => ({ date: d.date, n: Math.round(d.seconds / 60) }))}
+                  unit=" мин"
+                />
+                <TopRows
+                  title="Время по участникам за месяц"
+                  rows={statsData.activity.month.byUser}
+                  total={statsData.activity.month.seconds}
+                  percent
+                  format="time"
+                />
+              </>
             )}
           </div>
         </div>
@@ -457,7 +553,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
 }
 
 // Столбчатый график за 14 дней: подписи значений, сетка, итоги
-function BarChart({ series }: { series: { date: string; n: number }[] }) {
+function BarChart({ series, unit = "" }: { series: { date: string; n: number }[]; unit?: string }) {
   const total = series.reduce((sum, p) => sum + p.n, 0);
   const max = Math.max(0, ...series.map((p) => p.n));
   const peak = series.find((p) => p.n === max);
@@ -538,7 +634,7 @@ function BarChart({ series }: { series: { date: string; n: number }[] }) {
 
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: colors.gray, fontSize: 13, marginTop: 4 }}>
         <span>
-          Всего за 14 дней: <b style={{ color: colors.white }}>{total}</b>
+          Всего за 14 дней: <b style={{ color: colors.white }}>{total}{unit}</b>
         </span>
         <span>
           В среднем за день: <b style={{ color: colors.white }}>{(total / series.length).toFixed(1)}</b>
@@ -559,11 +655,13 @@ function TopRows({
   rows,
   total,
   percent,
+  format,
 }: {
   title: string;
   rows: { name: string; n: number }[];
   total: number;
   percent?: boolean;
+  format?: "time";
 }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
   return (
@@ -579,7 +677,7 @@ function TopRows({
                 {i + 1}. {r.name}
               </span>
               <b>
-                {r.n}
+                {format === "time" ? formatMinutes(r.n) : r.n}
                 {percent && total > 0 ? ` · ${pct}%` : ""}
               </b>
             </div>
@@ -591,6 +689,14 @@ function TopRows({
       })}
     </>
   );
+}
+
+function formatMinutes(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
 }
 
 function formatBytes(n: number): string {
