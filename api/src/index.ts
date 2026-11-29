@@ -3543,14 +3543,22 @@ async function vapidAuthorization(env: Env, endpoint: string, origin: string): P
 async function sendPush(env: Env, sub: { id: number; endpoint: string }, origin: string): Promise<void> {
   const auth = await vapidAuthorization(env, sub.endpoint, origin);
   if (!auth) return;
-  const res = await fetch(sub.endpoint, {
-    method: "POST",
-    headers: { TTL: "86400", Urgency: "normal", Authorization: auth, "Content-Length": "0" },
-  });
+  let res: Response;
+  try {
+    res = await fetch(sub.endpoint, {
+      method: "POST",
+      headers: { TTL: "86400", Urgency: "normal", Authorization: auth },
+    });
+  } catch (e) {
+    console.error("Push send", e);
+    return;
+  }
   // Подписка устарела (браузер её отозвал) — удаляем
   if (res.status === 404 || res.status === 410) {
     await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
+    return;
   }
+  if (!res.ok) console.error("Push send", res.status, await res.text());
 }
 
 // Уведомляем участников чата, кроме автора. Тех, кому чат недоступен, не трогаем.
@@ -3572,6 +3580,24 @@ async function notifyChatMembers(request: Request, env: Env, chat: ChatRow, auth
   const rows = (await stmt.all<{ id: number; endpoint: string }>()).results;
   const origin = new URL(request.url).origin;
   await Promise.allSettled(rows.map((r) => sendPush(env, r, origin)));
+}
+
+// Тестовое уведомление: отправляем на все подписки текущего пользователя
+async function pushTest(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+    return json({ error: "Push-уведомления не настроены на сервере" }, 503);
+  }
+  const subs = (
+    await env.DB.prepare("SELECT id, endpoint FROM push_subscriptions WHERE user_id = ? LIMIT 20")
+      .bind(user.id)
+      .all<{ id: number; endpoint: string }>()
+  ).results;
+  if (subs.length === 0) return json({ error: "Нет подписки: включите уведомления в этом браузере" }, 400);
+  const origin = new URL(request.url).origin;
+  for (const s of subs) await sendPush(env, s, origin);
+  return json({ ok: true, subscriptions: subs.length });
 }
 
 async function pushKey(env: Env): Promise<Response> {
@@ -4145,6 +4171,7 @@ export default {
       if (chatLeaveMatch && method === "DELETE") return await leaveChat(request, env, Number(chatLeaveMatch[1]));
       if (method === "GET" && path === "/api/push/key") return await pushKey(env);
       if (method === "POST" && path === "/api/push/subscribe") return await savePushSubscription(request, env);
+      if (method === "POST" && path === "/api/push/test") return await pushTest(request, env);
       if (method === "DELETE" && path === "/api/push/subscribe") return await removePushSubscription(request, env);
       const chatSettingsMatch = path.match(/^\/api\/chats\/(\d+)\/settings$/);
       if (chatSettingsMatch && method === "PUT") return await updateChatSettings(request, env, Number(chatSettingsMatch[1]));

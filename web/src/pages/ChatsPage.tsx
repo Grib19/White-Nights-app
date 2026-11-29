@@ -3376,6 +3376,14 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
     setPreview(on);
   }
 
+  // Тестовое уведомление: проверяем, что push доходит до этого браузера
+  async function testPush() {
+    setNote("Отправляю…");
+    const { status, data } = await request("/api/push/test", "POST");
+    if (status === 200) setNote(`Отправлено на подписок: ${data.subscriptions ?? 1}. Если уведомление не появилось, проверьте разрешения браузера.`);
+    else setNote(data.error ?? "Не удалось отправить уведомление");
+  }
+
   const row: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 0", borderBottom: `1px solid ${colors.field}` };
 
   return (
@@ -3389,6 +3397,11 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
         <span>Показывать текст в уведомлении</span>
         <input type="checkbox" checked={preview} disabled={!notify} onChange={(e) => togglePreview(e.target.checked)} />
       </div>
+      {notify && (
+        <button type="button" style={{ ...button, width: "auto", padding: "8px 16px", marginTop: 8 }} onClick={() => void testPush()}>
+          Проверить уведомление
+        </button>
+      )}
       {note && <p style={{ color: "#b00020", fontSize: 13 }}>{note}</p>}
       <p style={{ color: colors.gray, fontSize: 13 }}>Настройки действуют только на этом устройстве.</p>
       <button style={{ ...button, width: "auto", padding: "8px 16px" }} onClick={onClose}>Готово</button>
