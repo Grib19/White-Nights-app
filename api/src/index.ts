@@ -394,7 +394,7 @@ async function getProfileByUsername(request: Request, env: Env, name: string): P
 async function getPrivateProfile(request: Request, env: Env, userId: number): Promise<Response> {
   const viewer = await approvedUser(request, env);
   if (!viewer) return json({ error: "Нужен вход" }, 401);
-  if (viewer.id !== userId && !isCommittee(viewer)) return json({ error: "Нет доступа" }, 403);
+  if (viewer.id !== userId && !(await allowed(env, viewer, "profile_private"))) return json({ error: "Нет доступа" }, 403);
 
   const row = await env.DB.prepare(
     `SELECT passport, inn, snils, address, parent_name, parent_phone, extra
@@ -505,7 +505,7 @@ async function getInfo(request: Request, env: Env, slug: string): Promise<Respon
 
 async function updateInfo(request: Request, env: Env, slug: string): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "info_edit"))) return json({ error: "Нет доступа" }, 403);
   const body = await readJson(request);
   const text = typeof body.body === "string" ? body.body.slice(0, 100000) : null;
   if (text === null) return json({ error: "Пустой текст" }, 400);
@@ -569,7 +569,7 @@ async function canPostImportant(env: Env, user: UserRow): Promise<boolean> {
 // Список подтверждённых участников с правом писать в «Важное» (только комсостав)
 async function listMembersAccess(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "Нет доступа" }, 403);
   const rows = await env.DB.prepare(
     "SELECT id, full_name, role, can_post_important FROM users WHERE status = 'approved' ORDER BY full_name",
   ).all();
@@ -578,7 +578,7 @@ async function listMembersAccess(request: Request, env: Env): Promise<Response> 
 
 async function setImportantAccess(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "Нет доступа" }, 403);
   const body = await readJson(request);
   const allow = body.allow === true ? 1 : 0;
   const result = await env.DB.prepare("UPDATE users SET can_post_important = ? WHERE id = ? AND status = 'approved'")
@@ -810,7 +810,7 @@ async function deletePost(request: Request, env: Env, id: number): Promise<Respo
     .bind(id)
     .first<{ author_id: number; attachment_id: string | null }>();
   if (!post) return json({ error: "Пост не найден" }, 404);
-  if (post.author_id !== user.id && !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (post.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "Нет доступа" }, 403);
 
   await env.DB.prepare("DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE post_id = ?)").bind(id).run();
   await env.DB.prepare("DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE post_id = ?)").bind(id).run();
@@ -1052,7 +1052,7 @@ async function deleteComment(request: Request, env: Env, id: number): Promise<Re
     .bind(id)
     .first<{ author_id: number }>();
   if (!row) return json({ error: "Комментарий не найден" }, 404);
-  if (row.author_id !== user.id && !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (row.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "Нет доступа" }, 403);
   await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'comment' AND target_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(id).run();
   return json({ ok: true });
@@ -2058,7 +2058,7 @@ async function deleteMessage(request: Request, env: Env, id: number): Promise<Re
     // Комсостав может удалять чужие сообщения только в общем чате и в чате комсостава
     const chat = await chatById(env, row.chat_id);
     const moderated = chat?.kind === "general" || chat?.kind === "committee";
-    if (!(isCommittee(user) && moderated)) return json({ error: "Нет доступа" }, 403);
+    if (!((await allowed(env, user, "chats_delete_others")) && moderated)) return json({ error: "Нет доступа" }, 403);
   }
   const attachment = await env.DB.prepare("SELECT attachment_id FROM messages WHERE id = ?")
     .bind(id)
@@ -2092,7 +2092,7 @@ async function pinMessage(request: Request, env: Env, id: number): Promise<Respo
   if (chat.kind === "group" && !(chat.created_by === user.id || chat.edit_mode === "all")) {
     return json({ error: "Закреплять сообщения может только создатель группы" }, 403);
   }
-  if ((chat.kind === "general" || chat.kind === "committee") && !isCommittee(user)) {
+  if ((chat.kind === "general" || chat.kind === "committee") && !(await allowed(env, user, "chats_manage_general"))) {
     return json({ error: "Закреплять сообщения в этом чате может только комсостав" }, 403);
   }
   const body = await readJson(request);
@@ -2161,7 +2161,7 @@ async function setChatPhoto(request: Request, env: Env, chatId: number): Promise
   if (!chat) return json({ error: "Чат не найден" }, 404);
   if (chat.kind === "personal" || chat.kind === "favorites") return json({ error: "У этого чата нет своего фото" }, 400);
   if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
-  if ((chat.kind === "general" || chat.kind === "committee") && !isCommittee(user)) {
+  if ((chat.kind === "general" || chat.kind === "committee") && !(await allowed(env, user, "chats_manage_general"))) {
     return json({ error: "Фото этого чата меняет комсостав" }, 403);
   }
   const photoId = str((await readJson(request)).photo_id, 64);
@@ -2414,11 +2414,11 @@ function requiresConfirm(t: TaskAccessFields): boolean {
 }
 
 // Подтверждает выполнение: при нескольких исполнителях — только создатель, иначе — комсостав
-function canConfirm(user: UserRow, t: TaskAccessFields & { creator_id: number }): boolean {
+async function canConfirm(env: Env, user: UserRow, t: TaskAccessFields & { creator_id: number }): Promise<boolean> {
   // Задачу, которую поставил админ чата, подтверждает сам админ
   if (t.assigned_by_admin === 1) return t.creator_id === user.id;
   if (executorCount(t) > 1) return t.creator_id === user.id;
-  return (t.assigned_by_committee === 1 || t.needs_confirm === 1) && isCommittee(user);
+  return (t.assigned_by_committee === 1 || t.needs_confirm === 1) && (await allowed(env, user, "tasks_confirm"));
 }
 
 interface ViewerItem {
@@ -3062,19 +3062,19 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   const title = str(body.title, TASK_TITLE_MAX);
   if (!title) return json({ error: "Укажите название задачи" }, 400);
   const forAll = body.assignee_id === "all";
-  if (forAll && !isCommittee(user)) return json({ error: "Задачу всему отряду ставит комсостав" }, 403);
+  if (forAll && !(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачу всему отряду ставит комсостав" }, 403);
   let assigneeId = forAll || body.assignee_id === undefined ? user.id : Number(body.assignee_id);
   if (!Number.isInteger(assigneeId) || assigneeId <= 0) return json({ error: "Неверный исполнитель" }, 400);
   // Другим участникам задачу ставит комсостав или админ группы, в которой состоит исполнитель
   const chatIdRaw = body.chat_id === undefined || body.chat_id === null ? null : Number(body.chat_id);
   let byAdmin = false;
-  if (!forAll && assigneeId !== user.id && !isCommittee(user)) {
-    const allowed =
+  if (!forAll && assigneeId !== user.id && !(await allowed(env, user, "tasks_assign_others"))) {
+    const adminMayAssign =
       chatIdRaw !== null &&
       Number.isInteger(chatIdRaw) &&
       (await isGroupAdmin(env, chatIdRaw, user.id)) &&
       (await isGroupMember(env, chatIdRaw, assigneeId));
-    if (!allowed) return json({ error: "Задачи другим назначает комсостав или админ чата" }, 403);
+    if (!adminMayAssign) return json({ error: "Задачи другим назначает комсостав или админ чата" }, 403);
     byAdmin = true;
   }
   const assignee = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'")
@@ -3100,7 +3100,7 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   if (forAll) viewers = viewers.map((v) => ({ ...v, is_executor: 0 }));
   const execs = viewers.filter((v) => v.is_executor === 1);
   if (!forAll && execs.length) {
-    if (!isCommittee(user)) return json({ error: "Задачи другим назначает комсостав" }, 403);
+    if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
     assigneeId = execs[0].user_id;
   }
   const needsConfirm = isCommittee(user) && body.needs_confirm === true ? 1 : 0;
@@ -3190,7 +3190,7 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
       if (wantAll !== (task.for_all === 1)) return json({ error: "Тип исполнителя менять нельзя" }, 400);
       const nid = Number(body.assignee_id);
       if (!wantAll && nid !== task.assignee_id) {
-        if (!isCommittee(user)) return json({ error: "Задачи другим назначает комсостав" }, 403);
+        if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
         const exists = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'").bind(nid).first();
         if (!Number.isInteger(nid) || nid <= 0 || !exists) return json({ error: "Исполнитель не найден" }, 400);
         assigneeId = nid;
@@ -3213,7 +3213,7 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
     newViewers = task.for_all === 1 ? cleaned.map((v) => ({ ...v, is_executor: 0 })) : cleaned;
     const execs = newViewers.filter((v) => v.is_executor === 1);
     if (task.for_all !== 1) {
-      if (execs.length && !isCommittee(user)) return json({ error: "Задачи другим назначает комсостав" }, 403);
+      if (execs.length && !(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
       assigneeId = execs.length ? execs[0].user_id : task.creator_id;
     }
   }
@@ -3345,7 +3345,7 @@ async function setTaskStatus(request: Request, env: Env, id: number): Promise<Re
     }
     return json({ task: await loadTaskOut(env, id, user.id) });
   }
-  const confirmer = canConfirm(user, task);
+  const confirmer = await canConfirm(env, user, task);
   const needs = requiresConfirm(task);
   let next: string;
   if (!done) {
@@ -3665,7 +3665,7 @@ async function updateChatSettings(request: Request, env: Env, chatId: number): P
   if (chat.kind === "group") {
     if (!(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "Нет доступа" }, 403);
     if (!(isCreator || chat.edit_mode === "all")) return json({ error: "Менять информацию может только создатель" }, 403);
-  } else if (!isCommittee(user)) {
+  } else if (!(await allowed(env, user, "chats_manage_general"))) {
     return json({ error: "Менять настройки этого чата может только комсостав" }, 403);
   }
 
@@ -4144,7 +4144,15 @@ type FeatureId =
   | "album_manage"
   | "photo_upload_all"
   | "photo_delete_others"
-  | "users_approve";
+  | "users_approve"
+  | "info_edit"
+  | "important_grant"
+  | "profile_private"
+  | "feed_delete_others"
+  | "chats_delete_others"
+  | "chats_manage_general"
+  | "tasks_assign_others"
+  | "tasks_confirm";
 
 interface FeatureDef {
   id: FeatureId;
@@ -4186,6 +4194,46 @@ const FEATURES: FeatureDef[] = [
   {
     id: "users_approve",
     title: "Подтверждать заявки",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "info_edit",
+    title: "Редактировать документы «Информации»",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "important_grant",
+    title: "Выдавать право писать в «Важное»",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "profile_private",
+    title: "Видеть закрытые данные профилей",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "feed_delete_others",
+    title: "Удалять чужие посты и комментарии",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "chats_delete_others",
+    title: "Удалять чужие сообщения в общих чатах",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "chats_manage_general",
+    title: "Менять общие чаты: фото, название, закрепление",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "tasks_assign_others",
+    title: "Ставить задачи другим и всему отряду",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "tasks_confirm",
+    title: "Подтверждать выполнение задач",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
   },
 ];
