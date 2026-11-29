@@ -14,7 +14,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
-type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee";
+type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin";
 
 type Pending = User;
 
@@ -26,8 +26,6 @@ export function App() {
   const [busy, setBusy] = useState(false);
   // Значок «Задачи» в меню: сколько открытых задач ждут пользователя
   const [taskOpen, setTaskOpen] = useState(0);
-  // Админ-панель открывается в отдельном окне со ссылкой ?admin=1
-  const adminMode = !!user?.is_admin && new URLSearchParams(window.location.search).get("admin") === "1";
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
@@ -101,37 +99,6 @@ export function App() {
     setUser(null);
   }
 
-  // Отдельная страница панели: открывается своей кнопкой в новом окне
-  if (user && adminMode) {
-    return (
-      <main style={page}>
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Logo height={30} />
-            <div>
-              <b style={{ fontSize: 18 }}>Панель администратора</b>
-              <div style={{ fontSize: 13, color: colors.blue }}>
-                {user.full_name} · {roleLabel(user.role)}
-              </div>
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <a
-              href={window.location.pathname}
-              style={{ ...tabButton(false), cursor: "pointer", textDecoration: "none", display: "inline-block" }}
-            >
-              Открыть сайт
-            </a>
-            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>
-              Выйти
-            </button>
-          </div>
-        </header>
-        <AdminPage viewer={user} />
-      </main>
-    );
-  }
-
   if (user) {
     const tabList: [Tab, string][] = [
       ["feed", "Лента"],
@@ -144,6 +111,7 @@ export function App() {
       ["info", "Информация"],
     ];
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
+    if (user.is_admin) tabList.push(["admin", "Админ-панель"]);
 
     return (
       <main style={page}>
@@ -155,19 +123,7 @@ export function App() {
               <div style={{ fontSize: 13, color: colors.blue }}>{user.full_name} · {roleLabel(user.role)}</div>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            {user.is_admin && (
-              <button
-                onClick={() =>
-                  window.open(`${window.location.origin}${window.location.pathname}?admin=1`, "wn-admin", "width=1280,height=900")
-                }
-                style={{ ...tabButton(false), cursor: "pointer" }}
-              >
-                Панель администратора
-              </button>
-            )}
-            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>Выйти</button>
-          </div>
+          <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>Выйти</button>
         </header>
 
         <div style={wide ? { display: "flex", gap: 20, alignItems: "flex-start" } : undefined}>
@@ -213,6 +169,7 @@ export function App() {
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
             {tab === "committee" && isCommittee && <CommitteePage />}
+            {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
         </div>
       </main>
