@@ -31,6 +31,8 @@ export function App() {
   const [pendingCount, setPendingCount] = useState(0);
   // Последняя рассылка комсостава
   const [broadcast, setBroadcast] = useState<{ id: number; title: string; body: string } | null>(null);
+  // Плашка «Что нового» после публикации версии
+  const [release, setRelease] = useState<{ id: number; version: string; title: string; notes: { text: string }[] } | null>(null);
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
@@ -71,6 +73,16 @@ export function App() {
     }, 60000);
     return () => window.clearInterval(id);
   }, [user, tab]);
+
+  // Показываем последнюю опубликованную версию, если её ещё не видели
+  useEffect(() => {
+    if (!user) return;
+    request("/api/releases/latest")
+      .then(({ status, data }) => {
+        if (status === 200 && data.release) setRelease(data.release);
+      })
+      .catch(() => undefined);
+  }, [user]);
 
   // Показываем последнюю рассылку, если её ещё не закрывали
   useEffect(() => {
@@ -229,6 +241,34 @@ export function App() {
           </nav>
 
           <div style={{ flex: 1, minWidth: 0 }}>
+            {release && (
+              <div style={{ ...card, marginBottom: 12, border: "1px solid #34d399" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <div>
+                    <b style={{ fontSize: 17 }}>Что нового · версия {release.version}</b>
+                    <div style={{ color: colors.gray, fontSize: 13 }}>{release.title}</div>
+                  </div>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px" }}
+                    onClick={() => {
+                      const id = release.id;
+                      setRelease(null);
+                      void request(`/api/releases/${id}/seen`, "POST").catch(() => undefined);
+                    }}
+                  >
+                    Понятно
+                  </button>
+                </div>
+                <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                  {release.notes.map((n) => (
+                    <li key={n.text} style={{ fontSize: 14, marginBottom: 4 }}>
+                      {n.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {broadcast && (
               <div style={{ ...card, marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
@@ -390,12 +430,14 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     setBcNote(status === 200 ? "Шаблон сохранён" : "Не получилось сохранить");
   }
 
+  const flags = viewer.features ?? {};
+  const testMark = (id: string) => (flags[id] === "testing" ? " · тест" : "");
   const tabs: [typeof tab, string][] = [
     ["users", "Участники и роли"],
     ["pending", `Новые заявки (${pending.length})`],
     ["important", "Право писать в «Важное»"],
-    ["reports", "Жалобы"],
-    ["broadcast", "Рассылка"],
+    ...(flags.committee_reports ? ([["reports", `Жалобы${testMark("committee_reports")}`]] as [typeof tab, string][]) : []),
+    ...(flags.committee_broadcast ? ([["broadcast", `Рассылка${testMark("committee_broadcast")}`]] as [typeof tab, string][]) : []),
   ];
 
   return (

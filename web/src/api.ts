@@ -11,6 +11,7 @@ export interface User {
   created_at: string;
   is_admin?: boolean;
   permissions?: Record<string, boolean>;
+  features?: Record<string, string>;
 }
 
 export const ROLES = [

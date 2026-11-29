@@ -270,7 +270,7 @@ async function login(request: Request, env: Env): Promise<Response> {
     .bind(row.id, deviceLabel(request.headers.get("user-agent") ?? ""))
     .run();
 
-  return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row), permissions: await userPermissions(env, row) } });
+  return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row), permissions: await userPermissions(env, row), features: await viewerFlags(env, row) } });
 }
 
 async function logout(request: Request, env: Env): Promise<Response> {
@@ -287,7 +287,7 @@ async function logout(request: Request, env: Env): Promise<Response> {
 async function me(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
-  return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user), permissions: await userPermissions(env, user) } });
+  return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user), permissions: await userPermissions(env, user), features: await viewerFlags(env, user) } });
 }
 
 // Карта разрешений роли: клиент показывает только доступные действия
@@ -5472,6 +5472,154 @@ async function saveTemplate(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
+// ---------- Режим тестирования: флаги, тестировщики, версии ----------
+
+type FlagState = "off" | "testing" | "published";
+
+interface ReleaseNote {
+  text: string;
+  audience: string;
+}
+
+// Какие функции доступны участнику: опубликованные — всем, тестовые — только тестировщикам
+async function viewerFlags(env: Env, user: UserRow): Promise<Record<string, string>> {
+  const rows = (await env.DB.prepare("SELECT id, state FROM feature_flags").all<{ id: string; state: FlagState }>()).results;
+  const out: Record<string, string> = {};
+  for (const flag of rows) {
+    if (isAdminUser(env, user)) {
+      out[flag.id] = flag.state;
+      continue;
+    }
+    if (flag.state === "published") {
+      out[flag.id] = flag.state;
+      continue;
+    }
+    if (flag.state === "testing") {
+      const tester = await env.DB.prepare("SELECT 1 AS ok FROM flag_testers WHERE flag_id = ? AND user_id = ?")
+        .bind(flag.id, user.id)
+        .first();
+      if (tester) out[flag.id] = flag.state;
+    }
+  }
+  return out;
+}
+
+async function adminFlags(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const flags = (await env.DB.prepare("SELECT id, title, state, created_at FROM feature_flags ORDER BY created_at, id").all()).results;
+  const testers = (await env.DB.prepare("SELECT flag_id, user_id FROM flag_testers").all<{ flag_id: string; user_id: number }>()).results;
+  return json({ flags, testers });
+}
+
+async function adminCreateFlag(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const id = str(body.id, 60).replace(/[^a-z0-9_]/gi, "_").toLowerCase();
+  const title = str(body.title, 120);
+  if (!id || !title) return json({ error: "Укажите код и название" }, 400);
+  const exists = await env.DB.prepare("SELECT 1 AS ok FROM feature_flags WHERE id = ?").bind(id).first();
+  if (exists) return json({ error: "Такой код уже есть" }, 409);
+  await env.DB.prepare("INSERT INTO feature_flags (id, title, state) VALUES (?, ?, 'off')").bind(id, title).run();
+  await logAdmin(env, me.id, "flag", `Создан флаг ${id}`);
+  return json({ ok: true });
+}
+
+async function adminSetFlag(request: Request, env: Env, id: string): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const state = (await readJson(request)).state as FlagState;
+  if (!["off", "testing", "published"].includes(state)) return json({ error: "Неверное состояние" }, 400);
+  const res = await env.DB.prepare("UPDATE feature_flags SET state = ? WHERE id = ?").bind(state, id).run();
+  if (!res.meta?.changes) return json({ error: "Флаг не найден" }, 404);
+  await logAdmin(env, me.id, "flag", `${id}: ${state}`);
+  return json({ ok: true });
+}
+
+async function adminSetTester(request: Request, env: Env, id: string): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const userId = Number(body.user_id);
+  if (!Number.isInteger(userId) || userId <= 0) return json({ error: "Неверный участник" }, 400);
+  if (body.enabled === false) {
+    await env.DB.prepare("DELETE FROM flag_testers WHERE flag_id = ? AND user_id = ?").bind(id, userId).run();
+  } else {
+    await env.DB.prepare("INSERT OR IGNORE INTO flag_testers (flag_id, user_id) VALUES (?, ?)").bind(id, userId).run();
+  }
+  return json({ ok: true });
+}
+
+async function adminPublishRelease(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const title = str(body.title, 200);
+  const notes = Array.isArray(body.notes) ? (body.notes as ReleaseNote[]).map((n) => ({ text: str(n.text, 300), audience: str(n.audience, 40) || "all" })).filter((n) => n.text) : [];
+  const flagIds = Array.isArray(body.flag_ids) ? (body.flag_ids as string[]).filter((x) => typeof x === "string") : [];
+  if (!title) return json({ error: "Укажите заголовок версии" }, 400);
+  if (notes.length === 0) return json({ error: "Добавьте хотя бы один пункт «Что нового»" }, 400);
+  const count = (await env.DB.prepare("SELECT COUNT(*) AS n FROM releases").first<{ n: number }>())?.n ?? 0;
+  const version = str(body.version, 20) || `1.${count + 1}`;
+  for (const flagId of flagIds) {
+    await env.DB.prepare("UPDATE feature_flags SET state = 'published' WHERE id = ?").bind(flagId).run();
+  }
+  await env.DB.prepare("INSERT INTO releases (version, title, notes) VALUES (?, ?, ?)")
+    .bind(version, title, JSON.stringify(notes))
+    .run();
+  await logAdmin(env, me.id, "release", `${version}: ${title}`);
+  return json({ ok: true, version });
+}
+
+async function adminReleases(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = await env.DB.prepare("SELECT id, version, title, notes, created_at FROM releases ORDER BY id DESC LIMIT 100").all();
+  return json({ releases: rows.results });
+}
+
+async function latestRelease(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const row = await env.DB.prepare("SELECT id, version, title, notes, created_at FROM releases ORDER BY id DESC LIMIT 1").first<{
+    id: number;
+    version: string;
+    title: string;
+    notes: string;
+    created_at: string;
+  }>();
+  if (!row) return json({ release: null });
+  const seen = await env.DB.prepare("SELECT 1 AS ok FROM release_seen WHERE user_id = ? AND release_id = ?").bind(user.id, row.id).first();
+  if (seen) return json({ release: null });
+  let notes: ReleaseNote[] = [];
+  try {
+    notes = JSON.parse(row.notes) as ReleaseNote[];
+  } catch {
+    notes = [];
+  }
+  const visible = notes.filter((n) => {
+    if (!n.audience || n.audience === "all") return true;
+    if (n.audience === "committee") return isCommittee(user);
+    return n.audience === user.role;
+  });
+  if (visible.length === 0) return json({ release: null });
+  return json({ release: { id: row.id, version: row.version, title: row.title, created_at: row.created_at, notes: visible } });
+}
+
+async function markReleaseSeen(request: Request, env: Env, id: number): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  await env.DB.prepare("INSERT OR IGNORE INTO release_seen (user_id, release_id) VALUES (?, ?)").bind(user.id, id).run();
+  return json({ ok: true });
+}
+
+async function myFlags(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  return json({ flags: await viewerFlags(env, user) });
+}
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -5805,6 +5953,18 @@ export default {
       if (method === "GET" && path === "/api/broadcast/latest") return await latestBroadcast(request, env);
       if (method === "GET" && path === "/api/committee/templates") return await committeeTemplates(request, env);
       if (method === "PUT" && path === "/api/committee/templates") return await saveTemplate(request, env);
+      if (method === "GET" && path === "/api/features") return await myFlags(request, env);
+      if (method === "GET" && path === "/api/releases/latest") return await latestRelease(request, env);
+      const seenReleaseMatch = path.match(/^\/api\/releases\/(\d+)\/seen$/);
+      if (method === "POST" && seenReleaseMatch) return await markReleaseSeen(request, env, Number(seenReleaseMatch[1]));
+      if (method === "GET" && path === "/api/admin/flags") return await adminFlags(request, env);
+      if (method === "POST" && path === "/api/admin/flags") return await adminCreateFlag(request, env);
+      const flagStateMatch = path.match(/^\/api\/admin\/flags\/([a-z0-9_]+)$/);
+      if (method === "PUT" && flagStateMatch) return await adminSetFlag(request, env, flagStateMatch[1]);
+      const flagTesterMatch = path.match(/^\/api\/admin\/flags\/([a-z0-9_]+)\/testers$/);
+      if (method === "POST" && flagTesterMatch) return await adminSetTester(request, env, flagTesterMatch[1]);
+      if (method === "POST" && path === "/api/admin/releases") return await adminPublishRelease(request, env);
+      if (method === "GET" && path === "/api/admin/releases") return await adminReleases(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

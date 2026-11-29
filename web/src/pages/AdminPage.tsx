@@ -25,7 +25,7 @@ interface Panel {
   settings: { admin_user_id: string; storage: string; push: boolean; api: string };
 }
 
-type AdminTab = "users" | "matrix" | "stats" | "settings" | "log" | "logins" | "errors" | "content" | "tools";
+type AdminTab = "users" | "matrix" | "stats" | "settings" | "log" | "logins" | "errors" | "content" | "tools" | "testing";
 
 interface DayPoint {
   date: string;
@@ -107,6 +107,17 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [infoBody, setInfoBody] = useState("");
   const [presets, setPresets] = useState<{ id: number; name: string }[]>([]);
   const [contentNote, setContentNote] = useState("");
+  const [flags, setFlags] = useState<{ id: string; title: string; state: string; created_at: string }[]>([]);
+  const [flagTesters, setFlagTesters] = useState<{ flag_id: string; user_id: number }[]>([]);
+  const [flagUsers, setFlagUsers] = useState<{ id: number; full_name: string; role: string }[]>([]);
+  const [releases, setReleases] = useState<{ id: number; version: string; title: string; notes: string; created_at: string }[]>([]);
+  const [newFlagId, setNewFlagId] = useState("");
+  const [newFlagTitle, setNewFlagTitle] = useState("");
+  const [publishTitle, setPublishTitle] = useState("");
+  const [publishVersion, setPublishVersion] = useState("");
+  const [publishFlags, setPublishFlags] = useState<string[]>([]);
+  const [publishNotes, setPublishNotes] = useState<{ text: string; audience: string }[]>([{ text: "", audience: "all" }]);
+  const [publishNote, setPublishNote] = useState("");
 
   async function load() {
     try {
@@ -214,7 +225,22 @@ export function AdminPage({ viewer }: { viewer: User }) {
     if (status === 200) setPresets(d.presets ?? []);
   }
 
+  async function loadTesting() {
+    const [f, r, u] = await Promise.all([
+      request("/api/admin/flags"),
+      request("/api/admin/releases"),
+      request("/api/committee/users"),
+    ]);
+    if (f.status === 200) {
+      setFlags(f.data.flags ?? []);
+      setFlagTesters(f.data.testers ?? []);
+    }
+    if (r.status === 200) setReleases(r.data.releases ?? []);
+    if (u.status === 200) setFlagUsers(u.data.users ?? []);
+  }
+
   useEffect(() => {
+    if (tab === "testing") void loadTesting();
     if (tab === "content") void loadContent();
     if (tab === "matrix") void loadPresets();
     if (tab === "settings") void loadSettings();
@@ -299,6 +325,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
             ["errors", "Ошибки"],
             ["content", "Контент"],
             ["tools", "Инструменты"],
+            ["testing", "Тестирование"],
           ] as [AdminTab, string][]
         ).map(([key, title]) => (
           <button key={key} type="button" style={tabButton(tab === key)} onClick={() => setTab(key)}>
@@ -964,6 +991,197 @@ export function AdminPage({ viewer }: { viewer: User }) {
             }}
           />
           {contentNote && <p style={{ color: colors.yellow }}>{contentNote}</p>}
+        </div>
+      )}
+
+      {tab === "testing" && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ ...card }}>
+            <b>Новый флаг функции</b>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <input style={{ ...input, marginBottom: 0, width: 190 }} placeholder="код, например tasks_v2" value={newFlagId} onChange={(e) => setNewFlagId(e.target.value)} />
+              <input style={{ ...input, marginBottom: 0, width: 260 }} placeholder="Название" value={newFlagTitle} onChange={(e) => setNewFlagTitle(e.target.value)} />
+              <button
+                type="button"
+                style={{ ...button, width: "auto", padding: "8px 14px" }}
+                onClick={() =>
+                  request("/api/admin/flags", "POST", { id: newFlagId, title: newFlagTitle }).then(({ status, data: d }) => {
+                    if (status === 200) {
+                      setNewFlagId("");
+                      setNewFlagTitle("");
+                      void loadTesting();
+                    } else setPublishNote(d.error ?? "Не получилось");
+                  })
+                }
+              >
+                Создать
+              </button>
+            </div>
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Флаги функций</b>
+            <p style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
+              «Выключено» — не видит никто; «Тестирование» — только ты и отмеченные тестировщики; «Опубликовано» — все.
+            </p>
+            {flags.map((f) => (
+              <div key={f.id} style={{ borderTop: `1px solid ${colors.field}`, padding: "8px 0" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <div>
+                    <b>{f.title}</b> <span style={{ color: colors.gray, fontSize: 12 }}>{f.id}</span>
+                  </div>
+                  <select
+                    style={{ ...input, width: 170, marginBottom: 0 }}
+                    value={f.state}
+                    onChange={(e) =>
+                      request(`/api/admin/flags/${f.id}`, "PUT", { state: e.target.value }).then(({ status }) => {
+                        if (status === 200) void loadTesting();
+                      })
+                    }
+                  >
+                    <option value="off">Выключено</option>
+                    <option value="testing">Тестирование</option>
+                    <option value="published">Опубликовано</option>
+                  </select>
+                </div>
+                {f.state !== "published" && (
+                  <div style={{ marginTop: 6 }}>
+                    <div style={{ color: colors.gray, fontSize: 13 }}>Тестировщики:</div>
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 4 }}>
+                      {flagUsers.map((u) => {
+                        const on = flagTesters.some((t) => t.flag_id === f.id && t.user_id === u.id);
+                        return (
+                          <label key={u.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13 }}>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={(e) =>
+                                request(`/api/admin/flags/${f.id}/testers`, "POST", { user_id: u.id, enabled: e.target.checked }).then(({ status }) => {
+                                  if (status === 200) void loadTesting();
+                                })
+                              }
+                            />
+                            {u.full_name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Опубликовать новую версию</b>
+            <div style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
+              Номер версии: оставь пустым — будет 1.N по порядку публикаций, или впиши свой.
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <input style={{ ...input, marginBottom: 0, width: 120 }} placeholder="версия" value={publishVersion} onChange={(e) => setPublishVersion(e.target.value)} />
+              <input style={{ ...input, marginBottom: 0, width: 320 }} placeholder="Заголовок, например «Обновление 1.4»" value={publishTitle} onChange={(e) => setPublishTitle(e.target.value)} />
+            </div>
+
+            <div style={{ marginTop: 10, color: colors.gray, fontSize: 13 }}>Функции в этой версии:</div>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 4 }}>
+              {flags.map((f) => (
+                <label key={f.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={publishFlags.includes(f.id)}
+                    onChange={(e) =>
+                      setPublishFlags((cur) => (e.target.checked ? [...cur, f.id] : cur.filter((x) => x !== f.id)))
+                    }
+                  />
+                  {f.title}
+                </label>
+              ))}
+            </div>
+
+            <div style={{ marginTop: 10, color: colors.gray, fontSize: 13 }}>Что нового:</div>
+            {publishNotes.map((n, i) => (
+              <div key={i} style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
+                <input
+                  style={{ ...input, marginBottom: 0, flex: 1, minWidth: 220 }}
+                  placeholder="Пункт описания"
+                  value={n.text}
+                  onChange={(e) => setPublishNotes((cur) => cur.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                />
+                <select
+                  style={{ ...input, width: 170, marginBottom: 0 }}
+                  value={n.audience}
+                  onChange={(e) => setPublishNotes((cur) => cur.map((x, j) => (j === i ? { ...x, audience: e.target.value } : x)))}
+                >
+                  <option value="all">Всем</option>
+                  <option value="committee">Комсоставу</option>
+                  <option value="master">Мастерам</option>
+                  <option value="commissar">Комиссарам</option>
+                  <option value="commander">Командирам</option>
+                  <option value="fighter">Бойцам</option>
+                  <option value="candidate">Кандидатам</option>
+                  <option value="press">Пресруку</option>
+                </select>
+                <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setPublishNotes((cur) => cur.filter((_, j) => j !== i))}>
+                  Убрать
+                </button>
+              </div>
+            ))}
+            <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => setPublishNotes((cur) => [...cur, { text: "", audience: "all" }])}>
+              Добавить пункт
+            </button>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                style={{ ...button, width: "auto", padding: "8px 16px" }}
+                onClick={() =>
+                  request("/api/admin/releases", "POST", {
+                    version: publishVersion.trim(),
+                    title: publishTitle.trim(),
+                    flag_ids: publishFlags,
+                    notes: publishNotes.filter((n) => n.text.trim()),
+                  }).then(({ status, data: d }) => {
+                    if (status === 200) {
+                      setPublishNote(`Версия ${d.version} опубликована`);
+                      setPublishTitle("");
+                      setPublishVersion("");
+                      setPublishFlags([]);
+                      setPublishNotes([{ text: "", audience: "all" }]);
+                      void loadTesting();
+                    } else setPublishNote(d.error ?? "Не получилось");
+                  })
+                }
+              >
+                Опубликовать версию
+              </button>
+              {publishNote && <span style={{ color: colors.yellow, fontSize: 14 }}>{publishNote}</span>}
+            </div>
+          </div>
+
+          <div style={{ ...card }}>
+            <b>История версий</b>
+            {releases.length === 0 && <p style={{ color: colors.gray }}>Публикаций ещё нет.</p>}
+            {releases.map((r) => {
+              let notes: { text: string; audience: string }[] = [];
+              try {
+                notes = JSON.parse(r.notes);
+              } catch {
+                notes = [];
+              }
+              return (
+                <div key={r.id} style={{ borderTop: `1px solid ${colors.field}`, padding: "6px 0" }}>
+                  <b>версия {r.version}</b> · {r.title} <span style={{ color: colors.gray, fontSize: 12 }}>{whenText(r.created_at)}</span>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                    {notes.map((n, i) => (
+                      <li key={i} style={{ fontSize: 13 }}>
+                        {n.text} {n.audience && n.audience !== "all" ? <span style={{ color: colors.gray }}>({n.audience})</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
