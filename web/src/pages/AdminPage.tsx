@@ -108,6 +108,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [presets, setPresets] = useState<{ id: number; name: string }[]>([]);
   const [contentNote, setContentNote] = useState("");
   const [flags, setFlags] = useState<{ id: string; title: string; state: string; created_at: string }[]>([]);
+  const [currentVer, setCurrentVer] = useState("0.7");
   const [flagTesters, setFlagTesters] = useState<{ flag_id: string; user_id: number }[]>([]);
   const [flagUsers, setFlagUsers] = useState<{ id: number; full_name: string; role: string }[]>([]);
   const [releases, setReleases] = useState<{ id: number; version: string; title: string; notes: string; flags: string; created_at: string }[]>([]);
@@ -235,6 +236,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
     if (f.status === 200) {
       setFlags(f.data.flags ?? []);
       setFlagTesters(f.data.testers ?? []);
+      setCurrentVer(f.data.version ?? "0.7");
     }
     if (r.status === 200) setReleases(r.data.releases ?? []);
     if (u.status === 200) setFlagUsers(u.data.users ?? []);
@@ -1040,6 +1042,37 @@ export function AdminPage({ viewer }: { viewer: User }) {
       {tab === "testing" && (
         <div style={{ display: "grid", gap: 12 }}>
           <div style={{ ...card }}>
+            <b>Текущая версия сайта: {currentVer}</b>
+            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              <input style={{ ...input, marginBottom: 0, width: 120 }} value={currentVer} onChange={(e) => setCurrentVer(e.target.value)} />
+              <button
+                type="button"
+                style={{ ...button, width: "auto", padding: "8px 14px" }}
+                onClick={() =>
+                  request("/api/admin/settings", "PUT", { app_version: currentVer }).then(({ status }) => {
+                    if (status === 200) setPublishNote(`Текущая версия: ${currentVer}`);
+                  })
+                }
+              >
+                Сохранить версию
+              </button>
+            </div>
+            <div style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
+              Следующая версия при публикации: {(() => {
+                const m = currentVer.match(/^(\d+)\.(\d+)/);
+                if (!m) return "—";
+                let major = Number(m[1]);
+                let minor = Number(m[2]) + 1;
+                if (minor >= 10) {
+                  major += 1;
+                  minor = 0;
+                }
+                return `${major}.${minor}`;
+              })()}
+            </div>
+          </div>
+
+          <div style={{ ...card }}>
             <b>Новый флаг функции</b>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               <input style={{ ...input, marginBottom: 0, width: 190 }} placeholder="код, например tasks_v2" value={newFlagId} onChange={(e) => setNewFlagId(e.target.value)} />
@@ -1121,7 +1154,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
               Номер версии: оставь пустым — будет 1.N по порядку публикаций, или впиши свой.
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-              <input style={{ ...input, marginBottom: 0, width: 120 }} placeholder="версия" value={publishVersion} onChange={(e) => setPublishVersion(e.target.value)} />
+              <input style={{ ...input, marginBottom: 0, width: 120 }} placeholder="версия (пусто — авто)" value={publishVersion} onChange={(e) => setPublishVersion(e.target.value)} />
               <input style={{ ...input, marginBottom: 0, width: 320 }} placeholder="Заголовок, например «Обновление 1.4»" value={publishTitle} onChange={(e) => setPublishTitle(e.target.value)} />
             </div>
 

@@ -4728,6 +4728,12 @@ async function adminSaveSettings(request: Request, env: Env): Promise<Response> 
   const me = await adminUser(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
   const body = await readJson(request);
+  if (typeof body.app_version === "string" && /^\d+\.\d+/.test(body.app_version)) {
+    await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(body.app_version)
+      .run();
+    await logAdmin(env, me.id, "settings", `Версия сайта: ${body.app_version}`);
+  }
   if (body.registration_open !== undefined) {
     const value = body.registration_open === true ? "1" : "0";
     await env.DB.prepare(
@@ -5504,12 +5510,29 @@ async function viewerFlags(env: Env, user: UserRow): Promise<Record<string, stri
   return out;
 }
 
+async function currentVersion(env: Env): Promise<string> {
+  return appSetting(env, "app_version", "0.7");
+}
+
+async function nextVersion(env: Env): Promise<string> {
+  const cur = await currentVersion(env);
+  const m = cur.match(/^(\d+)\.(\d+)/);
+  if (!m) return "0.8";
+  let major = Number(m[1]);
+  let minor = Number(m[2]) + 1;
+  if (minor >= 10) {
+    major += 1;
+    minor = 0;
+  }
+  return `${major}.${minor}`;
+}
+
 async function adminFlags(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
   const flags = (await env.DB.prepare("SELECT id, title, state, created_at FROM feature_flags ORDER BY created_at, id").all()).results;
   const testers = (await env.DB.prepare("SELECT flag_id, user_id FROM flag_testers").all<{ flag_id: string; user_id: number }>()).results;
-  return json({ flags, testers });
+  return json({ flags, testers, version: await currentVersion(env) });
 }
 
 async function adminCreateFlag(request: Request, env: Env): Promise<Response> {
@@ -5560,13 +5583,15 @@ async function adminPublishRelease(request: Request, env: Env): Promise<Response
   const flagIds = Array.isArray(body.flag_ids) ? (body.flag_ids as string[]).filter((x) => typeof x === "string") : [];
   if (!title) return json({ error: "Укажите заголовок версии" }, 400);
   if (notes.length === 0) return json({ error: "Добавьте хотя бы один пункт «Что нового»" }, 400);
-  const count = (await env.DB.prepare("SELECT COUNT(*) AS n FROM releases").first<{ n: number }>())?.n ?? 0;
-  const version = str(body.version, 20) || `1.${count + 1}`;
+  const version = str(body.version, 20) || (await nextVersion(env));
   for (const flagId of flagIds) {
     await env.DB.prepare("UPDATE feature_flags SET state = 'published' WHERE id = ?").bind(flagId).run();
   }
   await env.DB.prepare("INSERT INTO releases (version, title, notes, flags) VALUES (?, ?, ?, ?)")
     .bind(version, title, JSON.stringify(notes), JSON.stringify(flagIds))
+    .run();
+  await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(version)
     .run();
   await logAdmin(env, me.id, "release", `${version}: ${title}`);
   return json({ ok: true, version });
