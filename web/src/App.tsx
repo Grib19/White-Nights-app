@@ -388,6 +388,9 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     income: number;
     expense: number;
     balance: number;
+    debt: number;
+    paid: number;
+    owed: number;
   } | null>(null);
   const [trDate, setTrDate] = useState(new Date().toISOString().slice(0, 10));
   const [trType, setTrType] = useState("income");
@@ -470,6 +473,8 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const mIncome = monthOps.filter((o) => o.type === "income").reduce((sum, o) => sum + o.amount, 0);
   const mExpense = monthOps.filter((o) => o.type === "expense").reduce((sum, o) => sum + o.amount, 0);
   const mBalance = mIncome - mExpense;
+  const mDebt = monthOps.filter((o) => o.type === "debt").reduce((sum, o) => sum + o.amount, 0);
+  const mPaid = monthOps.filter((o) => o.type === "paid").reduce((sum, o) => sum + o.amount, 0);
 
   const flags = viewer.features ?? {};
   const testMark = (id: string) => (flags[id] === "testing" ? " · тест" : "");
@@ -584,10 +589,14 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
                     <b style={{ textAlign: "right" }}>{mExpense}</b>
                     <span style={{ background: "rgba(52,211,153,0.18)", padding: "4px 8px", borderRadius: 4 }}>Остаток</span>
                     <b style={{ textAlign: "right" }}>{mBalance}</b>
+                    <span style={{ background: "rgba(250,204,21,0.18)", padding: "4px 8px", borderRadius: 4 }}>Должны</span>
+                    <b style={{ textAlign: "right" }}>{mDebt}</b>
+                    <span style={{ background: "rgba(167,139,250,0.18)", padding: "4px 8px", borderRadius: 4 }}>Отдали</span>
+                    <b style={{ textAlign: "right" }}>{mPaid}</b>
                   </div>
                 </div>
                 <div style={{ ...card, marginBottom: 0, flex: 1, minWidth: 320 }}>
-                  <BudgetChart income={mIncome} expense={mExpense} balance={mBalance} />
+                  <BudgetChart income={mIncome} expense={mExpense} balance={mBalance} debt={mDebt} paid={mPaid} />
                 </div>
               </div>
             </div>
@@ -598,6 +607,8 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
             <select style={{ ...input, width: 130, marginBottom: 0 }} value={trType} onChange={(e) => setTrType(e.target.value)}>
               <option value="income">Доход</option>
               <option value="expense">Расход</option>
+              <option value="debt">Должны</option>
+              <option value="paid">Отдали</option>
             </select>
             <input style={{ ...input, width: 120, marginBottom: 0 }} type="number" placeholder="Сумма" value={trAmount} onChange={(e) => setTrAmount(e.target.value)} />
             <input style={{ ...input, flex: 1, minWidth: 200, marginBottom: 0 }} placeholder="Назначение" value={trTitle} onChange={(e) => setTrTitle(e.target.value)} />
@@ -627,12 +638,12 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
             {treasury?.ops.map((o) => (
               <div key={o.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
                 <span>
-                  {o.date} · {o.type === "income" ? "доход" : "расход"} · {o.title}
+                  {o.date} · {o.type === "income" ? "доход" : o.type === "expense" ? "расход" : o.type === "debt" ? "должны" : "отдали"} · {o.title}
                   {o.comment ? <span style={{ color: colors.gray }}> ({o.comment})</span> : null}
                 </span>
                 <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <b style={{ color: o.type === "income" ? "#34d399" : "#ff8a8a" }}>
-                    {o.type === "income" ? "+" : "−"}
+                  <b style={{ color: o.type === "income" ? "#34d399" : o.type === "expense" ? "#ff8a8a" : o.type === "debt" ? "#facc15" : "#a78bfa" }}>
+                    {o.type === "income" || o.type === "paid" ? "+" : "−"}
                     {o.amount}
                   </b>
                   <button
@@ -762,8 +773,20 @@ function ImportantAccess() {
 }
 
 // Бюджет на месяц: три столбика — доходы, расходы, остаток
-function BudgetChart({ income, expense, balance }: { income: number; expense: number; balance: number }) {
-  const max = Math.max(1, income, expense, Math.abs(balance));
+function BudgetChart({
+  income,
+  expense,
+  balance,
+  debt,
+  paid,
+}: {
+  income: number;
+  expense: number;
+  balance: number;
+  debt: number;
+  paid: number;
+}) {
+  const max = Math.max(1, income, expense, Math.abs(balance), debt, paid);
   const w = 620;
   const h = 260;
   const padL = 46;
@@ -776,9 +799,11 @@ function BudgetChart({ income, expense, balance }: { income: number; expense: nu
     { label: "Доходы", value: income, color: "#60a5fa" },
     { label: "Расходы", value: expense, color: "#ff8a8a" },
     { label: "Остаток", value: balance, color: "#34d399" },
+    { label: "Должны", value: debt, color: "#facc15" },
+    { label: "Отдали", value: paid, color: "#a78bfa" },
   ];
-  const bw = Math.min(90, plotW / 4);
-  const step = plotW / 3;
+  const bw = Math.min(70, plotW / 6);
+  const step = plotW / bars.length;
   const yOf = (v: number) => padT + plotH - (Math.max(0, v) / max) * plotH;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>

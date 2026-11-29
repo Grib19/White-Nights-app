@@ -5994,18 +5994,22 @@ async function listTreasury(request: Request, env: Env): Promise<Response> {
   ).results;
   let income = 0;
   let expense = 0;
+  let debt = 0;
+  let paid = 0;
   for (const row of rows as { type: string; amount: number }[]) {
     if (row.type === "income") income += row.amount;
-    else expense += row.amount;
+    else if (row.type === "expense") expense += row.amount;
+    else if (row.type === "debt") debt += row.amount;
+    else if (row.type === "paid") paid += row.amount;
   }
-  return json({ ops: rows, income, expense, balance: income - expense });
+  return json({ ops: rows, income, expense, balance: income - expense, debt, paid, owed: debt - paid });
 }
 
 async function addTreasury(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
   const body = await readJson(request);
-  const type = body.type === "expense" ? "expense" : "income";
+  const type = ["expense", "debt", "paid"].includes(String(body.type)) ? String(body.type) : "income";
   const amount = Math.round(Number(body.amount) * 100) / 100;
   const title = str(body.title, 200);
   const comment = str(body.comment, 500);
