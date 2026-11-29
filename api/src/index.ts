@@ -1,26 +1,26 @@
-// API приложения White Nights: регистрация, вход, подтверждение комсостава.
-// Всё работает на Cloudflare Workers, база — D1, без сторонних сервисов.
+// API РїСЂРёР»РѕР¶РµРЅРёСЏ White Nights: СЂРµРіРёСЃС‚СЂР°С†РёСЏ, РІС…РѕРґ, РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РєРѕРјСЃРѕСЃС‚Р°РІР°.
+// Р’СЃС‘ СЂР°Р±РѕС‚Р°РµС‚ РЅР° Cloudflare Workers, Р±Р°Р·Р° вЂ” D1, Р±РµР· СЃС‚РѕСЂРѕРЅРЅРёС… СЃРµСЂРІРёСЃРѕРІ.
 
 export interface Env {
   DB: D1Database;
   FILES: KVNamespace;
-  // Полный ключ Ably (appId.keyId:secret), задаётся командой wrangler secret put ABLY_API_KEY
+  // РџРѕР»РЅС‹Р№ РєР»СЋС‡ Ably (appId.keyId:secret), Р·Р°РґР°С‘С‚СЃСЏ РєРѕРјР°РЅРґРѕР№ wrangler secret put ABLY_API_KEY
   ABLY_API_KEY?: string;
-  // Cloudflare Calls TURN: id ключа и API-токен (wrangler secret put TURN_KEY_ID / TURN_KEY_API_TOKEN)
+  // Cloudflare Calls TURN: id РєР»СЋС‡Р° Рё API-С‚РѕРєРµРЅ (wrangler secret put TURN_KEY_ID / TURN_KEY_API_TOKEN)
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
-  // Ключи для push-уведомлений: публичный и приватный (wrangler secret put)
+  // РљР»СЋС‡Рё РґР»СЏ push-СѓРІРµРґРѕРјР»РµРЅРёР№: РїСѓР±Р»РёС‡РЅС‹Р№ Рё РїСЂРёРІР°С‚РЅС‹Р№ (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
-  // Яндекс Диск (галерея): OAuth-токен приложения
+  // РЇРЅРґРµРєСЃ Р”РёСЃРє (РіР°Р»РµСЂРµСЏ): OAuth-С‚РѕРєРµРЅ РїСЂРёР»РѕР¶РµРЅРёСЏ
   YANDEX_TOKEN?: string;
-  // Админ-панель: id аккаунта, который её видит
+  // РђРґРјРёРЅ-РїР°РЅРµР»СЊ: id Р°РєРєР°СѓРЅС‚Р°, РєРѕС‚РѕСЂС‹Р№ РµС‘ РІРёРґРёС‚
   ADMIN_USER_ID?: string;
-  // Cloudflare API: чтобы показывать реальный размер базы D1
+  // Cloudflare API: С‡С‚РѕР±С‹ РїРѕРєР°Р·С‹РІР°С‚СЊ СЂРµР°Р»СЊРЅС‹Р№ СЂР°Р·РјРµСЂ Р±Р°Р·С‹ D1
   CF_ACCOUNT_ID?: string;
   CF_API_TOKEN?: string;
   CF_D1_ID?: string;
-  // Workers AI (расшифровка голосовых), привязка задаётся в wrangler.toml
+  // Workers AI (СЂР°СЃС€РёС„СЂРѕРІРєР° РіРѕР»РѕСЃРѕРІС‹С…), РїСЂРёРІСЏР·РєР° Р·Р°РґР°С‘С‚СЃСЏ РІ wrangler.toml
   AI: Ai;
 }
 
@@ -28,20 +28,20 @@ type Role = "candidate" | "fighter" | "master" | "commissar" | "commander" | "pr
 type Status = "pending" | "approved" | "rejected";
 
 const ROLES: Role[] = ["candidate", "fighter", "master", "commissar", "commander", "press", "ex_commander", "ex_commissar", "ex_master"];
-// Роли, которые может назначать только командир или комиссар
+// Р РѕР»Рё, РєРѕС‚РѕСЂС‹Рµ РјРѕР¶РµС‚ РЅР°Р·РЅР°С‡Р°С‚СЊ С‚РѕР»СЊРєРѕ РєРѕРјР°РЅРґРёСЂ РёР»Рё РєРѕРјРёСЃСЃР°СЂ
 const SENIOR_ROLES: Role[] = ["master", "commissar", "commander"];
-// Роли, которые могут подтверждать регистрацию
+// Р РѕР»Рё, РєРѕС‚РѕСЂС‹Рµ РјРѕРіСѓС‚ РїРѕРґС‚РІРµСЂР¶РґР°С‚СЊ СЂРµРіРёСЃС‚СЂР°С†РёСЋ
 const COMMITTEE: Role[] = ["master", "commissar", "commander"];
 
 const SESSION_DAYS = 30;
-const PBKDF2_ITERATIONS = 100000; // максимум, который поддерживает Workers
+const PBKDF2_ITERATIONS = 100000; // РјР°РєСЃРёРјСѓРј, РєРѕС‚РѕСЂС‹Р№ РїРѕРґРґРµСЂР¶РёРІР°РµС‚ Workers
 
-// ---------- утилиты ----------
+// ---------- СѓС‚РёР»РёС‚С‹ ----------
 
 const enc = new TextEncoder();
 
-// Разрешаем обращения из браузера (сайт может открываться с другого адреса).
-// Авторизация идёт через заголовок Authorization, не через cookie, поэтому так безопасно.
+// Р Р°Р·СЂРµС€Р°РµРј РѕР±СЂР°С‰РµРЅРёСЏ РёР· Р±СЂР°СѓР·РµСЂР° (СЃР°Р№С‚ РјРѕР¶РµС‚ РѕС‚РєСЂС‹РІР°С‚СЊСЃСЏ СЃ РґСЂСѓРіРѕРіРѕ Р°РґСЂРµСЃР°).
+// РђРІС‚РѕСЂРёР·Р°С†РёСЏ РёРґС‘С‚ С‡РµСЂРµР· Р·Р°РіРѕР»РѕРІРѕРє Authorization, РЅРµ С‡РµСЂРµР· cookie, РїРѕСЌС‚РѕРјСѓ С‚Р°Рє Р±РµР·РѕРїР°СЃРЅРѕ.
 const CORS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -101,7 +101,7 @@ async function hashPassword(password: string): Promise<{ hash: string; salt: str
 
 async function verifyPassword(password: string, hash: string, saltB64: string): Promise<boolean> {
   const candidate = await derivePassword(password, fromBase64(saltB64));
-  // Сравнение без раннего выхода, чтобы не утекала информация по времени
+  // РЎСЂР°РІРЅРµРЅРёРµ Р±РµР· СЂР°РЅРЅРµРіРѕ РІС‹С…РѕРґР°, С‡С‚РѕР±С‹ РЅРµ СѓС‚РµРєР°Р»Р° РёРЅС„РѕСЂРјР°С†РёСЏ РїРѕ РІСЂРµРјРµРЅРё
   if (candidate.length !== hash.length) return false;
   let diff = 0;
   for (let i = 0; i < candidate.length; i++) diff |= candidate.charCodeAt(i) ^ hash.charCodeAt(i);
@@ -121,7 +121,7 @@ function str(value: unknown, max = 200): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-// ---------- пользователи и сессии ----------
+// ---------- РїРѕР»СЊР·РѕРІР°С‚РµР»Рё Рё СЃРµСЃСЃРёРё ----------
 
 interface UserRow {
   banned_until?: string | null;
@@ -147,7 +147,7 @@ function publicUser(u: UserRow) {
   };
 }
 
-// Возвращает пользователя по токену из заголовка Authorization: Bearer <token>
+// Р’РѕР·РІСЂР°С‰Р°РµС‚ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ РїРѕ С‚РѕРєРµРЅСѓ РёР· Р·Р°РіРѕР»РѕРІРєР° Authorization: Bearer <token>
 async function currentUser(request: Request, env: Env): Promise<UserRow | null> {
   const header = request.headers.get("authorization") ?? "";
   const match = header.match(/^Bearer\s+(.+)$/i);
@@ -170,9 +170,9 @@ async function currentUser(request: Request, env: Env): Promise<UserRow | null> 
   return row;
 }
 
-// ---------- обработчики ----------
+// ---------- РѕР±СЂР°Р±РѕС‚С‡РёРєРё ----------
 
-// Дата рождения в формате ГГГГ-ММ-ДД, не в будущем и не раньше 1900 года
+// Р”Р°С‚Р° СЂРѕР¶РґРµРЅРёСЏ РІ С„РѕСЂРјР°С‚Рµ Р“Р“Р“Р“-РњРњ-Р”Р”, РЅРµ РІ Р±СѓРґСѓС‰РµРј Рё РЅРµ СЂР°РЅСЊС€Рµ 1900 РіРѕРґР°
 function isValidBirthDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + "T00:00:00Z");
@@ -182,7 +182,7 @@ function isValidBirthDate(value: string): boolean {
 
 async function register(request: Request, env: Env): Promise<Response> {
   if ((await appSetting(env, "registration_open", "1")) !== "1") {
-    return json({ error: "Регистрация временно закрыта" }, 403);
+    return json({ error: "Р РµРіРёСЃС‚СЂР°С†РёСЏ РІСЂРµРјРµРЅРЅРѕ Р·Р°РєСЂС‹С‚Р°" }, 403);
   }
   const body = await readJson(request);
   const email = str(body.email, 254).toLowerCase();
@@ -191,11 +191,11 @@ async function register(request: Request, env: Env): Promise<Response> {
   const phone = str(body.phone, 30);
   const birthDate = str(body.birth_date, 10);
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Некорректная почта" }, 400);
-  if (password.length < 8) return json({ error: "Пароль должен быть не короче 8 символов" }, 400);
-  if (fullName.length < 2) return json({ error: "Укажите ФИО" }, 400);
-  if (phone.length < 5) return json({ error: "Укажите номер телефона" }, 400);
-  if (!isValidBirthDate(birthDate)) return json({ error: "Укажите дату рождения" }, 400);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "РќРµРєРѕСЂСЂРµРєС‚РЅР°СЏ РїРѕС‡С‚Р°" }, 400);
+  if (password.length < 8) return json({ error: "РџР°СЂРѕР»СЊ РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РЅРµ РєРѕСЂРѕС‡Рµ 8 СЃРёРјРІРѕР»РѕРІ" }, 400);
+  if (fullName.length < 2) return json({ error: "РЈРєР°Р¶РёС‚Рµ Р¤РРћ" }, 400);
+  if (phone.length < 5) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅРѕРјРµСЂ С‚РµР»РµС„РѕРЅР°" }, 400);
+  if (!isValidBirthDate(birthDate)) return json({ error: "РЈРєР°Р¶РёС‚Рµ РґР°С‚Сѓ СЂРѕР¶РґРµРЅРёСЏ" }, 400);
 
   const { hash, salt } = await hashPassword(password);
   try {
@@ -206,10 +206,10 @@ async function register(request: Request, env: Env): Promise<Response> {
       .bind(email, phone, fullName, hash, salt)
       .run();
   } catch {
-    return json({ error: "Пользователь с такой почтой уже зарегистрирован" }, 409);
+    return json({ error: "РџРѕР»СЊР·РѕРІР°С‚РµР»СЊ СЃ С‚Р°РєРѕР№ РїРѕС‡С‚РѕР№ СѓР¶Рµ Р·Р°СЂРµРіРёСЃС‚СЂРёСЂРѕРІР°РЅ" }, 409);
   }
 
-  // Дата рождения сразу попадает в профиль
+  // Р”Р°С‚Р° СЂРѕР¶РґРµРЅРёСЏ СЃСЂР°Р·Сѓ РїРѕРїР°РґР°РµС‚ РІ РїСЂРѕС„РёР»СЊ
   await env.DB.prepare(
     `INSERT INTO profiles (user_id, birth_date)
      SELECT id, ? FROM users WHERE email = ?`,
@@ -217,7 +217,7 @@ async function register(request: Request, env: Env): Promise<Response> {
     .bind(birthDate, email)
     .run();
 
-  // Новая заявка: push-уведомление всему комсоставу
+  // РќРѕРІР°СЏ Р·Р°СЏРІРєР°: push-СѓРІРµРґРѕРјР»РµРЅРёРµ РІСЃРµРјСѓ РєРѕРјСЃРѕСЃС‚Р°РІСѓ
   try {
     const committeeIds = (
       await env.DB.prepare(
@@ -231,7 +231,7 @@ async function register(request: Request, env: Env): Promise<Response> {
     console.error("Push register", e);
   }
 
-  return json({ status: "pending", message: "Регистрация отправлена комсоставу на подтверждение" }, 201);
+  return json({ status: "pending", message: "Р РµРіРёСЃС‚СЂР°С†РёСЏ РѕС‚РїСЂР°РІР»РµРЅР° РєРѕРјСЃРѕСЃС‚Р°РІСѓ РЅР° РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ" }, 201);
 }
 
 async function login(request: Request, env: Env): Promise<Response> {
@@ -246,19 +246,19 @@ async function login(request: Request, env: Env): Promise<Response> {
     .bind(email)
     .first<UserRow & { password_hash: string; password_salt: string }>();
 
-  // Одинаковый ответ для неверной почты и неверного пароля
+  // РћРґРёРЅР°РєРѕРІС‹Р№ РѕС‚РІРµС‚ РґР»СЏ РЅРµРІРµСЂРЅРѕР№ РїРѕС‡С‚С‹ Рё РЅРµРІРµСЂРЅРѕРіРѕ РїР°СЂРѕР»СЏ
   const ok = row ? await verifyPassword(password, row.password_hash, row.password_salt) : false;
-  if (!row || !ok) return json({ error: "Неверная почта или пароль" }, 401);
+  if (!row || !ok) return json({ error: "РќРµРІРµСЂРЅР°СЏ РїРѕС‡С‚Р° РёР»Рё РїР°СЂРѕР»СЊ" }, 401);
 
   if (row.status !== "approved") {
     return json(
-      { error: "Аккаунт ещё не подтверждён комсоставом", status: row.status },
+      { error: "РђРєРєР°СѓРЅС‚ РµС‰С‘ РЅРµ РїРѕРґС‚РІРµСЂР¶РґС‘РЅ РєРѕРјСЃРѕСЃС‚Р°РІРѕРј", status: row.status },
       403,
     );
   }
   if (row.banned_until && new Date(row.banned_until).getTime() > Date.now()) {
     const until = row.banned_until.slice(0, 16).replace("T", " ");
-    return json({ error: `Доступ закрыт до ${until}`, reason: row.ban_reason ?? "" }, 403);
+    return json({ error: `Р”РѕСЃС‚СѓРї Р·Р°РєСЂС‹С‚ РґРѕ ${until}`, reason: row.ban_reason ?? "" }, 403);
   }
 
   const token = randomToken();
@@ -286,11 +286,11 @@ async function logout(request: Request, env: Env): Promise<Response> {
 
 async function me(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user), permissions: await userPermissions(env, user), features: await viewerFlags(env, user) } });
 }
 
-// Карта разрешений роли: клиент показывает только доступные действия
+// РљР°СЂС‚Р° СЂР°Р·СЂРµС€РµРЅРёР№ СЂРѕР»Рё: РєР»РёРµРЅС‚ РїРѕРєР°Р·С‹РІР°РµС‚ С‚РѕР»СЊРєРѕ РґРѕСЃС‚СѓРїРЅС‹Рµ РґРµР№СЃС‚РІРёСЏ
 async function userPermissions(env: Env, user: UserRow): Promise<Record<string, boolean>> {
   const out: Record<string, boolean> = {};
   for (const feature of FEATURES) out[feature.id] = await allowed(env, user, feature.id);
@@ -300,7 +300,7 @@ async function userPermissions(env: Env, user: UserRow): Promise<Record<string, 
 async function listPending(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
   if (!user || user.status !== "approved" || !(await allowed(env, user, "users_approve"))) {
-    return json({ error: "Нет доступа" }, 403);
+    return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   }
   const rows = await env.DB.prepare(
     `SELECT id, email, phone, full_name, role, status, created_at
@@ -317,17 +317,17 @@ async function decide(
 ): Promise<Response> {
   const admin = await currentUser(request, env);
   if (!admin || admin.status !== "approved" || !(await allowed(env, admin, "users_approve"))) {
-    return json({ error: "Нет доступа" }, 403);
+    return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   }
 
   const body = await readJson(request);
   const requestedRole = typeof body.role === "string" ? (body.role as Role) : "candidate";
-  if (!ROLES.includes(requestedRole)) return json({ error: "Неизвестная роль" }, 400);
+  if (!ROLES.includes(requestedRole)) return json({ error: "РќРµРёР·РІРµСЃС‚РЅР°СЏ СЂРѕР»СЊ" }, 400);
 
-  // Назначать старшие роли может только командир или комиссар
+  // РќР°Р·РЅР°С‡Р°С‚СЊ СЃС‚Р°СЂС€РёРµ СЂРѕР»Рё РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ РєРѕРјР°РЅРґРёСЂ РёР»Рё РєРѕРјРёСЃСЃР°СЂ
   const canAssignSenior = admin.role === "commander" || admin.role === "commissar";
   if (action === "approve" && SENIOR_ROLES.includes(requestedRole) && !canAssignSenior) {
-    return json({ error: "Назначать эту роль могут только командир или комиссар" }, 403);
+    return json({ error: "РќР°Р·РЅР°С‡Р°С‚СЊ СЌС‚Сѓ СЂРѕР»СЊ РјРѕРіСѓС‚ С‚РѕР»СЊРєРѕ РєРѕРјР°РЅРґРёСЂ РёР»Рё РєРѕРјРёСЃСЃР°СЂ" }, 403);
   }
 
   if (action === "approve") {
@@ -340,13 +340,13 @@ async function decide(
   return json({ ok: true });
 }
 
-// ---------- профили ----------
+// ---------- РїСЂРѕС„РёР»Рё ----------
 
 const USERNAME_RE = /^[\p{L}\p{N}_]{3,32}$/u;
-const MAX_UPLOAD = 5 * 1024 * 1024; // 5 МБ на файл
+const MAX_UPLOAD = 5 * 1024 * 1024; // 5 РњР‘ РЅР° С„Р°Р№Р»
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
 
-// Только подтверждённые участники
+// РўРѕР»СЊРєРѕ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹Рµ СѓС‡Р°СЃС‚РЅРёРєРё
 async function approvedUser(request: Request, env: Env): Promise<UserRow | null> {
   const user = await currentUser(request, env);
   if (!user || user.status !== "approved") return null;
@@ -358,7 +358,7 @@ function isCommittee(user: UserRow): boolean {
   return COMMITTEE.includes(user.role);
 }
 
-// Поля, которые участник заполняет сам и которые видят все
+// РџРѕР»СЏ, РєРѕС‚РѕСЂС‹Рµ СѓС‡Р°СЃС‚РЅРёРє Р·Р°РїРѕР»РЅСЏРµС‚ СЃР°Рј Рё РєРѕС‚РѕСЂС‹Рµ РІРёРґСЏС‚ РІСЃРµ
 const PUBLIC_FIELDS = [
   "username",
   "position",
@@ -371,7 +371,7 @@ const PUBLIC_FIELDS = [
   "photo_id",
 ] as const;
 
-// Закрытые поля: видны только себе и комсоставу
+// Р—Р°РєСЂС‹С‚С‹Рµ РїРѕР»СЏ: РІРёРґРЅС‹ С‚РѕР»СЊРєРѕ СЃРµР±Рµ Рё РєРѕРјСЃРѕСЃС‚Р°РІСѓ
 const PRIVATE_FIELDS = ["passport", "inn", "snils", "address", "parent_name", "parent_phone", "extra"] as const;
 
 function cleanField(value: unknown, max = 300): string {
@@ -380,7 +380,7 @@ function cleanField(value: unknown, max = 300): string {
 
 async function listProfiles(request: Request, env: Env): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
 
   const rows = await env.DB.prepare(
     `SELECT u.id, u.full_name, u.role, p.username, p.position, p.photo_id
@@ -393,7 +393,7 @@ async function listProfiles(request: Request, env: Env): Promise<Response> {
 
 async function getProfile(request: Request, env: Env, userId: number): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
 
   const row = await env.DB.prepare(
     `SELECT u.id, u.full_name, u.phone, u.role, u.status,
@@ -404,7 +404,7 @@ async function getProfile(request: Request, env: Env, userId: number): Promise<R
   )
     .bind(userId)
     .first();
-  if (!row) return json({ error: "Участник не найден" }, 404);
+  if (!row) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   return json({ profile: row });
 }
 
@@ -412,14 +412,14 @@ async function getProfileByUsername(request: Request, env: Env, name: string): P
   const found = await env.DB.prepare("SELECT user_id FROM profiles WHERE lower(username) = lower(?)")
     .bind(name)
     .first<{ user_id: number }>();
-  if (!found) return json({ error: "Пользователь не найден" }, 404);
+  if (!found) return json({ error: "РџРѕР»СЊР·РѕРІР°С‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   return await getProfile(request, env, found.user_id);
 }
 
 async function getPrivateProfile(request: Request, env: Env, userId: number): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
-  if (viewer.id !== userId && !(await allowed(env, viewer, "profile_private"))) return json({ error: "Нет доступа" }, 403);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (viewer.id !== userId && !(await allowed(env, viewer, "profile_private"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const row = await env.DB.prepare(
     `SELECT passport, inn, snils, address, parent_name, parent_phone, extra
@@ -432,25 +432,25 @@ async function getPrivateProfile(request: Request, env: Env, userId: number): Pr
 
 async function updateMyProfile(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
 
   const username = cleanField(body.username, 32);
   if (username && !USERNAME_RE.test(username)) {
-    return json({ error: "Имя пользователя: от 3 до 32 букв, цифр или _" }, 400);
+    return json({ error: "РРјСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ: РѕС‚ 3 РґРѕ 32 Р±СѓРєРІ, С†РёС„СЂ РёР»Рё _" }, 400);
   }
   if (username) {
-    if (username.toLowerCase() === "all") return json({ error: "Это имя зарезервировано" }, 400);
+    if (username.toLowerCase() === "all") return json({ error: "Р­С‚Рѕ РёРјСЏ Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРѕ" }, 400);
     const taken = await env.DB.prepare("SELECT user_id FROM profiles WHERE lower(username) = lower(?) AND user_id <> ?")
       .bind(username, user.id)
       .first();
-    if (taken) return json({ error: "Это имя пользователя уже занято" }, 400);
+    if (taken) return json({ error: "Р­С‚Рѕ РёРјСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ СѓР¶Рµ Р·Р°РЅСЏС‚Рѕ" }, 400);
   }
   const photoId = cleanField(body.photo_id, 64);
   if (photoId) {
     const file = await env.FILES.getWithMetadata<{ uploadedBy: number }>(`file:${photoId}`);
     if (!file.value || file.metadata?.uploadedBy !== user.id) {
-      return json({ error: "Фото не найдено" }, 400);
+      return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 400);
     }
   }
 
@@ -484,15 +484,15 @@ async function updateMyProfile(request: Request, env: Env): Promise<Response> {
       )
       .run();
   } catch {
-    // Почти всегда это занятое имя пользователя
-    return json({ error: "Это имя пользователя уже занято" }, 409);
+    // РџРѕС‡С‚Рё РІСЃРµРіРґР° СЌС‚Рѕ Р·Р°РЅСЏС‚РѕРµ РёРјСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ
+    return json({ error: "Р­С‚Рѕ РёРјСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ СѓР¶Рµ Р·Р°РЅСЏС‚Рѕ" }, 409);
   }
   return json({ ok: true });
 }
 
 async function updateMyPrivate(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const v = Object.fromEntries(PRIVATE_FIELDS.map((f) => [f, cleanField(body[f], 300)]));
 
@@ -509,31 +509,31 @@ async function updateMyPrivate(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
-// ---------- общая информация ----------
+// ---------- РѕР±С‰Р°СЏ РёРЅС„РѕСЂРјР°С†РёСЏ ----------
 
 async function listInfo(request: Request, env: Env): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const rows = await env.DB.prepare("SELECT slug, title, updated_at FROM info_docs ORDER BY sort_order, rowid").all();
   return json({ docs: rows.results });
 }
 
 async function getInfo(request: Request, env: Env, slug: string): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT slug, title, body, updated_at FROM info_docs WHERE slug = ?")
     .bind(slug)
     .first();
-  if (!row) return json({ error: "Раздел не найден" }, 404);
+  if (!row) return json({ error: "Р Р°Р·РґРµР» РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   return json({ doc: row });
 }
 
 async function updateInfo(request: Request, env: Env, slug: string): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "info_edit"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "info_edit"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const text = typeof body.body === "string" ? body.body.slice(0, 100000) : null;
-  if (text === null) return json({ error: "Пустой текст" }, 400);
+  if (text === null) return json({ error: "РџСѓСЃС‚РѕР№ С‚РµРєСЃС‚" }, 400);
 
   const result = await env.DB.prepare(
     `UPDATE info_docs SET body = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = ?
@@ -541,13 +541,13 @@ async function updateInfo(request: Request, env: Env, slug: string): Promise<Res
   )
     .bind(text, user.id, slug)
     .run();
-  if (result.meta?.changes === 0) return json({ error: "Раздел не найден" }, 404);
+  if (result.meta?.changes === 0) return json({ error: "Р Р°Р·РґРµР» РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   return json({ ok: true });
 }
 
-// ---------- файлы (фото и документы) ----------
+// ---------- С„Р°Р№Р»С‹ (С„РѕС‚Рѕ Рё РґРѕРєСѓРјРµРЅС‚С‹) ----------
 
-// Учёт занятого места в KV: размер каждого файла храним в D1
+// РЈС‡С‘С‚ Р·Р°РЅСЏС‚РѕРіРѕ РјРµСЃС‚Р° РІ KV: СЂР°Р·РјРµСЂ РєР°Р¶РґРѕРіРѕ С„Р°Р№Р»Р° С…СЂР°РЅРёРј РІ D1
 async function trackFile(env: Env, key: string, kind: string, bytes: number): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO storage_files (key, kind, bytes) VALUES (?, ?, ?)
@@ -563,14 +563,14 @@ async function untrackFile(env: Env, key: string): Promise<void> {
 
 async function uploadFile(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
 
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!ALLOWED_TYPES.includes(type)) return json({ error: "Можно загружать только фото и PDF" }, 400);
+  if (!ALLOWED_TYPES.includes(type)) return json({ error: "РњРѕР¶РЅРѕ Р·Р°РіСЂСѓР¶Р°С‚СЊ С‚РѕР»СЊРєРѕ С„РѕС‚Рѕ Рё PDF" }, 400);
 
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0) return json({ error: "Пустой файл" }, 400);
-  if (bytes.byteLength > MAX_UPLOAD) return json({ error: "Файл больше 5 МБ" }, 413);
+  if (bytes.byteLength === 0) return json({ error: "РџСѓСЃС‚РѕР№ С„Р°Р№Р»" }, 400);
+  if (bytes.byteLength > MAX_UPLOAD) return json({ error: "Р¤Р°Р№Р» Р±РѕР»СЊС€Рµ 5 РњР‘" }, 413);
 
   const id = randomToken(16);
   await env.FILES.put(`file:${id}`, bytes, {
@@ -582,11 +582,11 @@ async function uploadFile(request: Request, env: Env): Promise<Response> {
 
 async function getFile(request: Request, env: Env, id: string): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
-  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "Не найдено" }, 404);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
 
   const file = await env.FILES.getWithMetadata<{ contentType: string }>(`file:${id}`, "arrayBuffer");
-  if (!file.value) return json({ error: "Не найдено" }, 404);
+  if (!file.value) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   return new Response(file.value, {
     headers: {
       "content-type": file.metadata?.contentType ?? "application/octet-stream",
@@ -597,7 +597,7 @@ async function getFile(request: Request, env: Env, id: string): Promise<Response
   });
 }
 
-// Писать в «Важное» могут комсостав и участники, которым комсостав разрешил
+// РџРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ» РјРѕРіСѓС‚ РєРѕРјСЃРѕСЃС‚Р°РІ Рё СѓС‡Р°СЃС‚РЅРёРєРё, РєРѕС‚РѕСЂС‹Рј РєРѕРјСЃРѕСЃС‚Р°РІ СЂР°Р·СЂРµС€РёР»
 async function canPostImportant(env: Env, user: UserRow): Promise<boolean> {
   if (await allowed(env, user, "important_posts")) return true;
   const row = await env.DB.prepare("SELECT can_post_important FROM users WHERE id = ?")
@@ -606,10 +606,10 @@ async function canPostImportant(env: Env, user: UserRow): Promise<boolean> {
   return !!row?.can_post_important;
 }
 
-// Список подтверждённых участников с правом писать в «Важное» (только комсостав)
+// РЎРїРёСЃРѕРє РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹С… СѓС‡Р°СЃС‚РЅРёРєРѕРІ СЃ РїСЂР°РІРѕРј РїРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ» (С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ)
 async function listMembersAccess(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     "SELECT id, full_name, role, can_post_important FROM users WHERE status = 'approved' ORDER BY full_name",
   ).all();
@@ -618,19 +618,19 @@ async function listMembersAccess(request: Request, env: Env): Promise<Response> 
 
 async function setImportantAccess(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "important_grant"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const allow = body.allow === true ? 1 : 0;
   const result = await env.DB.prepare("UPDATE users SET can_post_important = ? WHERE id = ? AND status = 'approved'")
     .bind(allow, id)
     .run();
-  if (result.meta?.changes === 0) return json({ error: "Участник не найден" }, 404);
+  if (result.meta?.changes === 0) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   return json({ ok: true });
 }
 
-// ---------- лента новостей ----------
-// Любой подтверждённый участник пишет пост: текст, фото, любой файл и/или опрос.
-// Удалить может автор или комсостав.
+// ---------- Р»РµРЅС‚Р° РЅРѕРІРѕСЃС‚РµР№ ----------
+// Р›СЋР±РѕР№ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹Р№ СѓС‡Р°СЃС‚РЅРёРє РїРёС€РµС‚ РїРѕСЃС‚: С‚РµРєСЃС‚, С„РѕС‚Рѕ, Р»СЋР±РѕР№ С„Р°Р№Р» Рё/РёР»Рё РѕРїСЂРѕСЃ.
+// РЈРґР°Р»РёС‚СЊ РјРѕР¶РµС‚ Р°РІС‚РѕСЂ РёР»Рё РєРѕРјСЃРѕСЃС‚Р°РІ.
 
 const MAX_ATTACHMENT = 20 * 1024 * 1024;
 const MAX_POLL_OPTIONS = 10;
@@ -645,7 +645,7 @@ interface PollRow {
   ends_at: string | null;
 }
 
-// Опросы для списка постов: варианты, число голосов и голоса самого участника
+// РћРїСЂРѕСЃС‹ РґР»СЏ СЃРїРёСЃРєР° РїРѕСЃС‚РѕРІ: РІР°СЂРёР°РЅС‚С‹, С‡РёСЃР»Рѕ РіРѕР»РѕСЃРѕРІ Рё РіРѕР»РѕСЃР° СЃР°РјРѕРіРѕ СѓС‡Р°СЃС‚РЅРёРєР°
 async function loadPolls(env: Env, postIds: number[], userId: number): Promise<Map<number, unknown>> {
   const result = new Map<number, unknown>();
   if (postIds.length === 0) return result;
@@ -675,7 +675,7 @@ async function loadPolls(env: Env, postIds: number[], userId: number): Promise<M
       .bind(userId, ...pollIds)
       .all<{ poll_id: number; option_id: number }>()
   ).results;
-  // Кто проголосовал — только в неанонимных опросах
+  // РљС‚Рѕ РїСЂРѕРіРѕР»РѕСЃРѕРІР°Р» вЂ” С‚РѕР»СЊРєРѕ РІ РЅРµР°РЅРѕРЅРёРјРЅС‹С… РѕРїСЂРѕСЃР°С…
   const voterRows = (
     await env.DB.prepare(
       `SELECT v.poll_id, v.option_id, u.full_name
@@ -716,10 +716,10 @@ async function loadPolls(env: Env, postIds: number[], userId: number): Promise<M
 
 async function listPosts(request: Request, env: Env): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const url = new URL(request.url);
   const section = url.searchParams.get("section") === "important" ? "important" : "posts";
-  // Постраничная загрузка: before — id последнего поста, который уже на экране; limit — сколько дать
+  // РџРѕСЃС‚СЂР°РЅРёС‡РЅР°СЏ Р·Р°РіСЂСѓР·РєР°: before вЂ” id РїРѕСЃР»РµРґРЅРµРіРѕ РїРѕСЃС‚Р°, РєРѕС‚РѕСЂС‹Р№ СѓР¶Рµ РЅР° СЌРєСЂР°РЅРµ; limit вЂ” СЃРєРѕР»СЊРєРѕ РґР°С‚СЊ
   const before = Math.max(0, parseInt(url.searchParams.get("before") ?? "0", 10) || 0);
   const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") ?? "20", 10) || 20));
   const fetched = (
@@ -734,7 +734,7 @@ async function listPosts(request: Request, env: Env): Promise<Response> {
       .bind(section, before, before, limit + 1)
       .all()
   ).results as Array<{ id: number }>;
-  // Лишняя запись нужна только чтобы понять, есть ли ещё посты
+  // Р›РёС€РЅСЏСЏ Р·Р°РїРёСЃСЊ РЅСѓР¶РЅР° С‚РѕР»СЊРєРѕ С‡С‚РѕР±С‹ РїРѕРЅСЏС‚СЊ, РµСЃС‚СЊ Р»Рё РµС‰С‘ РїРѕСЃС‚С‹
   const hasMore = fetched.length > limit;
   const rows = hasMore ? fetched.slice(0, limit) : fetched;
   const polls = await loadPolls(
@@ -759,7 +759,7 @@ async function listPosts(request: Request, env: Env): Promise<Response> {
 
 async function addPost(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const text = str(body.body, 2000);
   const photoId = str(body.photo_id, 64);
@@ -767,7 +767,7 @@ async function addPost(request: Request, env: Env): Promise<Response> {
   const textPosition = body.text_position === "bottom" ? "bottom" : "top";
   const section = body.section === "important" ? "important" : "posts";
   if (section === "important" && !(await canPostImportant(env, user))) {
-    return json({ error: "В «Важное» может писать только комсостав и отмеченные им участники" }, 403);
+    return json({ error: "Р’ В«Р’Р°Р¶РЅРѕРµВ» РјРѕР¶РµС‚ РїРёСЃР°С‚СЊ С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ Рё РѕС‚РјРµС‡РµРЅРЅС‹Рµ РёРј СѓС‡Р°СЃС‚РЅРёРєРё" }, 403);
   }
 
   let poll: {
@@ -782,13 +782,13 @@ async function addPost(request: Request, env: Env): Promise<Response> {
     const p = body.poll as Record<string, unknown>;
     const question = str(p.question, 300);
     const options = Array.isArray(p.options) ? p.options.map((o) => str(o, 200)).filter(Boolean) : [];
-    if (!question) return json({ error: "Напишите тему опроса" }, 400);
-    if (options.length < 2) return json({ error: "В опросе должно быть не меньше двух вариантов" }, 400);
-    if (options.length > MAX_POLL_OPTIONS) return json({ error: "В опросе не больше 10 вариантов" }, 400);
+    if (!question) return json({ error: "РќР°РїРёС€РёС‚Рµ С‚РµРјСѓ РѕРїСЂРѕСЃР°" }, 400);
+    if (options.length < 2) return json({ error: "Р’ РѕРїСЂРѕСЃРµ РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ РЅРµ РјРµРЅСЊС€Рµ РґРІСѓС… РІР°СЂРёР°РЅС‚РѕРІ" }, 400);
+    if (options.length > MAX_POLL_OPTIONS) return json({ error: "Р’ РѕРїСЂРѕСЃРµ РЅРµ Р±РѕР»СЊС€Рµ 10 РІР°СЂРёР°РЅС‚РѕРІ" }, 400);
     let endsAt: string | null = null;
     if (p.ends_at) {
       const t = Date.parse(String(p.ends_at));
-      if (Number.isNaN(t) || t <= Date.now()) return json({ error: "Время окончания опроса должно быть в будущем" }, 400);
+      if (Number.isNaN(t) || t <= Date.now()) return json({ error: "Р’СЂРµРјСЏ РѕРєРѕРЅС‡Р°РЅРёСЏ РѕРїСЂРѕСЃР° РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ РІ Р±СѓРґСѓС‰РµРј" }, 400);
       endsAt = new Date(t).toISOString();
     }
     poll = {
@@ -801,21 +801,21 @@ async function addPost(request: Request, env: Env): Promise<Response> {
     };
   }
   if (!text && !photoId && !attachmentId && !poll) {
-    return json({ error: "Напишите текст, добавьте файл или опрос" }, 400);
+    return json({ error: "РќР°РїРёС€РёС‚Рµ С‚РµРєСЃС‚, РґРѕР±Р°РІСЊС‚Рµ С„Р°Р№Р» РёР»Рё РѕРїСЂРѕСЃ" }, 400);
   }
 
   if (photoId) {
     const file = await env.FILES.getWithMetadata<{ uploadedBy: number; contentType: string }>(`file:${photoId}`);
     if (!file.value || file.metadata?.uploadedBy !== user.id || !file.metadata?.contentType?.startsWith("image/")) {
-      return json({ error: "Фото не найдено" }, 400);
+      return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 400);
     }
   }
 
   let attachmentName: string | null = null;
   if (attachmentId) {
-    if (!/^[A-Za-z0-9_-]{10,64}$/.test(attachmentId)) return json({ error: "Файл не найден" }, 400);
+    if (!/^[A-Za-z0-9_-]{10,64}$/.test(attachmentId)) return json({ error: "Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ" }, 400);
     const att = await env.FILES.getWithMetadata<{ uploadedBy: number; name: string }>(`att:${attachmentId}`);
-    if (!att.value || att.metadata?.uploadedBy !== user.id) return json({ error: "Файл не найден" }, 400);
+    if (!att.value || att.metadata?.uploadedBy !== user.id) return json({ error: "Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ" }, 400);
     attachmentName = att.metadata.name;
   }
 
@@ -845,12 +845,12 @@ async function addPost(request: Request, env: Env): Promise<Response> {
 
 async function deletePost(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const post = await env.DB.prepare("SELECT author_id, attachment_id FROM posts WHERE id = ?")
     .bind(id)
     .first<{ author_id: number; attachment_id: string | null }>();
-  if (!post) return json({ error: "Пост не найден" }, 404);
-  if (post.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "Нет доступа" }, 403);
+  if (!post) return json({ error: "РџРѕСЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (post.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   await env.DB.prepare("DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE post_id = ?)").bind(id).run();
   await env.DB.prepare("DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE post_id = ?)").bind(id).run();
@@ -866,25 +866,25 @@ async function deletePost(request: Request, env: Env, id: number): Promise<Respo
   return json({ ok: true });
 }
 
-// Голос в опросе: одиночный выбор заменяет прошлый голос, множественный — переключает вариант.
-// «Запретить отмену голоса»: после голоса изменить его нельзя.
+// Р“РѕР»РѕСЃ РІ РѕРїСЂРѕСЃРµ: РѕРґРёРЅРѕС‡РЅС‹Р№ РІС‹Р±РѕСЂ Р·Р°РјРµРЅСЏРµС‚ РїСЂРѕС€Р»С‹Р№ РіРѕР»РѕСЃ, РјРЅРѕР¶РµСЃС‚РІРµРЅРЅС‹Р№ вЂ” РїРµСЂРµРєР»СЋС‡Р°РµС‚ РІР°СЂРёР°РЅС‚.
+// В«Р—Р°РїСЂРµС‚РёС‚СЊ РѕС‚РјРµРЅСѓ РіРѕР»РѕСЃР°В»: РїРѕСЃР»Рµ РіРѕР»РѕСЃР° РёР·РјРµРЅРёС‚СЊ РµРіРѕ РЅРµР»СЊР·СЏ.
 async function votePoll(request: Request, env: Env, pollId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const optionId = Number(body.option_id);
 
   const poll = await env.DB.prepare("SELECT id, multiple, lock_vote, ends_at FROM polls WHERE id = ?")
     .bind(pollId)
     .first<{ id: number; multiple: number; lock_vote: number; ends_at: string | null }>();
-  if (!poll) return json({ error: "Опрос не найден" }, 404);
+  if (!poll) return json({ error: "РћРїСЂРѕСЃ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   if (poll.ends_at && new Date(poll.ends_at).getTime() <= Date.now()) {
-    return json({ error: "Голосование завершено" }, 400);
+    return json({ error: "Р“РѕР»РѕСЃРѕРІР°РЅРёРµ Р·Р°РІРµСЂС€РµРЅРѕ" }, 400);
   }
   const option = await env.DB.prepare("SELECT id FROM poll_options WHERE id = ? AND poll_id = ?")
     .bind(optionId, pollId)
     .first();
-  if (!option) return json({ error: "Вариант не найден" }, 400);
+  if (!option) return json({ error: "Р’Р°СЂРёР°РЅС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
 
   const mine = (
     await env.DB.prepare("SELECT option_id FROM poll_votes WHERE poll_id = ? AND user_id = ?")
@@ -894,9 +894,9 @@ async function votePoll(request: Request, env: Env, pollId: number): Promise<Res
   const has = mine.some((m) => m.option_id === optionId);
 
   if (poll.lock_vote) {
-    // Отмена голоса запрещена; при одиночном выборе смена варианта — тоже отмена прошлого
-    if (has) return json({ error: "Голос нельзя отменить" }, 403);
-    if (!poll.multiple && mine.length > 0) return json({ error: "Голос нельзя изменить" }, 403);
+    // РћС‚РјРµРЅР° РіРѕР»РѕСЃР° Р·Р°РїСЂРµС‰РµРЅР°; РїСЂРё РѕРґРёРЅРѕС‡РЅРѕРј РІС‹Р±РѕСЂРµ СЃРјРµРЅР° РІР°СЂРёР°РЅС‚Р° вЂ” С‚РѕР¶Рµ РѕС‚РјРµРЅР° РїСЂРѕС€Р»РѕРіРѕ
+    if (has) return json({ error: "Р“РѕР»РѕСЃ РЅРµР»СЊР·СЏ РѕС‚РјРµРЅРёС‚СЊ" }, 403);
+    if (!poll.multiple && mine.length > 0) return json({ error: "Р“РѕР»РѕСЃ РЅРµР»СЊР·СЏ РёР·РјРµРЅРёС‚СЊ" }, 403);
   }
 
   if (has) {
@@ -914,17 +914,17 @@ async function votePoll(request: Request, env: Env, pollId: number): Promise<Res
   return json({ ok: true });
 }
 
-// Любой файл для поста: до 20 МБ, хранится в KV, скачивается по ссылке
+// Р›СЋР±РѕР№ С„Р°Р№Р» РґР»СЏ РїРѕСЃС‚Р°: РґРѕ 20 РњР‘, С…СЂР°РЅРёС‚СЃСЏ РІ KV, СЃРєР°С‡РёРІР°РµС‚СЃСЏ РїРѕ СЃСЃС‹Р»РєРµ
 async function uploadAttachment(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const name = decodeHeader(request.headers.get("x-file-name"), 200);
-  if (!name) return json({ error: "Не указано имя файла" }, 400);
+  if (!name) return json({ error: "РќРµ СѓРєР°Р·Р°РЅРѕ РёРјСЏ С„Р°Р№Р»Р°" }, 400);
   const type =
     (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() || "application/octet-stream";
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0) return json({ error: "Пустой файл" }, 400);
-  if (bytes.byteLength > MAX_ATTACHMENT) return json({ error: "Файл больше 20 МБ" }, 413);
+  if (bytes.byteLength === 0) return json({ error: "РџСѓСЃС‚РѕР№ С„Р°Р№Р»" }, 400);
+  if (bytes.byteLength > MAX_ATTACHMENT) return json({ error: "Р¤Р°Р№Р» Р±РѕР»СЊС€Рµ 20 РњР‘" }, 413);
 
   const id = randomToken(16);
   await env.FILES.put(`att:${id}`, bytes, { metadata: { contentType: type, name, uploadedBy: user.id } });
@@ -934,10 +934,10 @@ async function uploadAttachment(request: Request, env: Env): Promise<Response> {
 
 async function getAttachment(request: Request, env: Env, id: string): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
-  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "Не найдено" }, 404);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const file = await env.FILES.getWithMetadata<{ contentType: string; name: string }>(`att:${id}`, "arrayBuffer");
-  if (!file.value) return json({ error: "Не найдено" }, 404);
+  if (!file.value) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const name = file.metadata?.name ?? "file";
   return new Response(file.value, {
     headers: {
@@ -950,9 +950,9 @@ async function getAttachment(request: Request, env: Env, id: string): Promise<Re
   });
 }
 
-// ---------- реакции и комментарии ----------
+// ---------- СЂРµР°РєС†РёРё Рё РєРѕРјРјРµРЅС‚Р°СЂРёРё ----------
 
-const EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥", "👏", "🙏"];
+const EMOJIS = ["рџ‘Ќ", "вќ¤пёЏ", "рџ‚", "рџ®", "рџў", "рџ”Ґ", "рџ‘Џ", "рџ™Џ"];
 
 interface ReactionSummary {
   emoji: string;
@@ -961,7 +961,7 @@ interface ReactionSummary {
   users: string[];
 }
 
-// Реакции для набора постов или комментариев: сколько каждого эмодзи и поставил ли их сам участник
+// Р РµР°РєС†РёРё РґР»СЏ РЅР°Р±РѕСЂР° РїРѕСЃС‚РѕРІ РёР»Рё РєРѕРјРјРµРЅС‚Р°СЂРёРµРІ: СЃРєРѕР»СЊРєРѕ РєР°Р¶РґРѕРіРѕ СЌРјРѕРґР·Рё Рё РїРѕСЃС‚Р°РІРёР» Р»Рё РёС… СЃР°Рј СѓС‡Р°СЃС‚РЅРёРє
 async function loadReactions(
   env: Env,
   type: "post" | "comment" | "message",
@@ -986,7 +986,7 @@ async function loadReactions(
     list.push({ emoji: r.emoji, count: r.count, mine: r.mine > 0, users: [] });
     result.set(r.target_id, list);
   }
-  // Имена тех, кто поставил реакцию (для подсказки при наведении)
+  // РРјРµРЅР° С‚РµС…, РєС‚Рѕ РїРѕСЃС‚Р°РІРёР» СЂРµР°РєС†РёСЋ (РґР»СЏ РїРѕРґСЃРєР°Р·РєРё РїСЂРё РЅР°РІРµРґРµРЅРёРё)
   const who = (
     await env.DB.prepare(
       `SELECT r.target_id, r.emoji, u.full_name
@@ -1004,28 +1004,28 @@ async function loadReactions(
   return result;
 }
 
-// Поставить эмодзи: повторный нажатие на тот же эмодзи убирает реакцию, другой — заменяет
+// РџРѕСЃС‚Р°РІРёС‚СЊ СЌРјРѕРґР·Рё: РїРѕРІС‚РѕСЂРЅС‹Р№ РЅР°Р¶Р°С‚РёРµ РЅР° С‚РѕС‚ Р¶Рµ СЌРјРѕРґР·Рё СѓР±РёСЂР°РµС‚ СЂРµР°РєС†РёСЋ, РґСЂСѓРіРѕР№ вЂ” Р·Р°РјРµРЅСЏРµС‚
 async function toggleReaction(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const type =
     body.target_type === "post" ? "post" : body.target_type === "comment" ? "comment" : body.target_type === "message" ? "message" : null;
   const id = Number(body.target_id);
   const emoji = typeof body.emoji === "string" ? body.emoji : "";
-  if (!type || !Number.isInteger(id) || id <= 0) return json({ error: "Неверный объект" }, 400);
-  if (!EMOJIS.includes(emoji)) return json({ error: "Такой реакции нет" }, 400);
+  if (!type || !Number.isInteger(id) || id <= 0) return json({ error: "РќРµРІРµСЂРЅС‹Р№ РѕР±СЉРµРєС‚" }, 400);
+  if (!EMOJIS.includes(emoji)) return json({ error: "РўР°РєРѕР№ СЂРµР°РєС†РёРё РЅРµС‚" }, 400);
 
   const table = type === "post" ? "posts" : type === "comment" ? "comments" : "messages";
-  // chat_id есть только у сообщений; у постов и комментариев такой колонки нет
+  // chat_id РµСЃС‚СЊ С‚РѕР»СЊРєРѕ Сѓ СЃРѕРѕР±С‰РµРЅРёР№; Сѓ РїРѕСЃС‚РѕРІ Рё РєРѕРјРјРµРЅС‚Р°СЂРёРµРІ С‚Р°РєРѕР№ РєРѕР»РѕРЅРєРё РЅРµС‚
   const exists = await env.DB.prepare(`SELECT id${type === "message" ? ", chat_id" : ""} FROM ${table} WHERE id = ?`)
     .bind(id)
     .first<{ id: number; chat_id?: number }>();
-  if (!exists) return json({ error: "Не найдено" }, 404);
+  if (!exists) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   let chatIdForEvent: number | null = null;
   if (type === "message") {
     const chat = await chatById(env, exists.chat_id ?? 0);
-    if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+    if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
     chatIdForEvent = chat.id;
   }
 
@@ -1052,7 +1052,7 @@ async function toggleReaction(request: Request, env: Env): Promise<Response> {
 
 async function listComments(request: Request, env: Env, postId: number): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const rows = (
     await env.DB.prepare(
       `SELECT c.id, c.body, c.created_at, c.author_id, u.full_name AS author_name
@@ -1077,12 +1077,12 @@ async function listComments(request: Request, env: Env, postId: number): Promise
 
 async function addComment(request: Request, env: Env, postId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const text = str(body.body, 1000);
-  if (!text) return json({ error: "Напишите комментарий" }, 400);
+  if (!text) return json({ error: "РќР°РїРёС€РёС‚Рµ РєРѕРјРјРµРЅС‚Р°СЂРёР№" }, 400);
   const post = await env.DB.prepare("SELECT id FROM posts WHERE id = ?").bind(postId).first();
-  if (!post) return json({ error: "Пост не найден" }, 404);
+  if (!post) return json({ error: "РџРѕСЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await env.DB.prepare("INSERT INTO comments (post_id, author_id, body) VALUES (?, ?, ?)")
     .bind(postId, user.id, text)
     .run();
@@ -1091,25 +1091,25 @@ async function addComment(request: Request, env: Env, postId: number): Promise<R
 
 async function deleteComment(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT author_id FROM comments WHERE id = ?")
     .bind(id)
     .first<{ author_id: number }>();
-  if (!row) return json({ error: "Комментарий не найден" }, 404);
-  if (row.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "Нет доступа" }, 403);
+  if (!row) return json({ error: "РљРѕРјРјРµРЅС‚Р°СЂРёР№ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (row.author_id !== user.id && !(await allowed(env, user, "feed_delete_others"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'comment' AND target_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM comments WHERE id = ?").bind(id).run();
   return json({ ok: true });
 }
 
-// ---------- песни ----------
-// Аудио хранится в KV (ключ song:<id>), список и порядок — в таблице songs.
-// Загружать может только комсостав.
+// ---------- РїРµСЃРЅРё ----------
+// РђСѓРґРёРѕ С…СЂР°РЅРёС‚СЃСЏ РІ KV (РєР»СЋС‡ song:<id>), СЃРїРёСЃРѕРє Рё РїРѕСЂСЏРґРѕРє вЂ” РІ С‚Р°Р±Р»РёС†Рµ songs.
+// Р—Р°РіСЂСѓР¶Р°С‚СЊ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ.
 
 const ALLOWED_AUDIO = ["audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/ogg"];
 const MAX_AUDIO = 20 * 1024 * 1024;
 
-// Заголовки HTTP передаются только латиницей, поэтому название и автор приходят в URL-кодировке
+// Р—Р°РіРѕР»РѕРІРєРё HTTP РїРµСЂРµРґР°СЋС‚СЃСЏ С‚РѕР»СЊРєРѕ Р»Р°С‚РёРЅРёС†РµР№, РїРѕСЌС‚РѕРјСѓ РЅР°Р·РІР°РЅРёРµ Рё Р°РІС‚РѕСЂ РїСЂРёС…РѕРґСЏС‚ РІ URL-РєРѕРґРёСЂРѕРІРєРµ
 function decodeHeader(value: string | null, max: number): string {
   if (!value) return "";
   try {
@@ -1121,7 +1121,7 @@ function decodeHeader(value: string | null, max: number): string {
 
 async function listSongs(request: Request, env: Env): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const rows = await env.DB.prepare(
     "SELECT id, title, author, created_at FROM songs ORDER BY position, created_at",
   ).all();
@@ -1130,18 +1130,18 @@ async function listSongs(request: Request, env: Env): Promise<Response> {
 
 async function addSong(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!ALLOWED_AUDIO.includes(type)) return json({ error: "Можно загружать только аудио: mp3, m4a, wav, ogg" }, 400);
+  if (!ALLOWED_AUDIO.includes(type)) return json({ error: "РњРѕР¶РЅРѕ Р·Р°РіСЂСѓР¶Р°С‚СЊ С‚РѕР»СЊРєРѕ Р°СѓРґРёРѕ: mp3, m4a, wav, ogg" }, 400);
 
   const title = decodeHeader(request.headers.get("x-song-title"), 200);
   const author = decodeHeader(request.headers.get("x-song-author"), 200);
-  if (!title) return json({ error: "Укажите название песни" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ РїРµСЃРЅРё" }, 400);
 
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0) return json({ error: "Пустой файл" }, 400);
-  if (bytes.byteLength > MAX_AUDIO) return json({ error: "Файл больше 20 МБ" }, 413);
+  if (bytes.byteLength === 0) return json({ error: "РџСѓСЃС‚РѕР№ С„Р°Р№Р»" }, 400);
+  if (bytes.byteLength > MAX_AUDIO) return json({ error: "Р¤Р°Р№Р» Р±РѕР»СЊС€Рµ 20 РњР‘" }, 413);
 
   const id = randomToken(16);
   await env.FILES.put(`song:${id}`, bytes, { metadata: { contentType: type } });
@@ -1157,11 +1157,11 @@ async function addSong(request: Request, env: Env): Promise<Response> {
 
 async function getSongAudio(request: Request, env: Env, id: string): Promise<Response> {
   const viewer = await approvedUser(request, env);
-  if (!viewer) return json({ error: "Нужен вход" }, 401);
-  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "Не найдено" }, 404);
+  if (!viewer) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
 
   const file = await env.FILES.getWithMetadata<{ contentType: string }>(`song:${id}`, "arrayBuffer");
-  if (!file.value) return json({ error: "Не найдено" }, 404);
+  if (!file.value) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   return new Response(file.value, {
     headers: {
       "content-type": file.metadata?.contentType ?? "audio/mpeg",
@@ -1174,19 +1174,19 @@ async function getSongAudio(request: Request, env: Env, id: string): Promise<Res
 
 async function deleteSong(request: Request, env: Env, id: string): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const result = await env.DB.prepare("DELETE FROM songs WHERE id = ?").bind(id).run();
-  if (result.meta?.changes === 0) return json({ error: "Песня не найдена" }, 404);
+  if (result.meta?.changes === 0) return json({ error: "РџРµСЃРЅСЏ РЅРµ РЅР°Р№РґРµРЅР°" }, 404);
   await env.FILES.delete(`song:${id}`);
   await untrackFile(env, `song:${id}`);
   return json({ ok: true });
 }
 
-// ---------- маршрутизация ----------
+// ---------- РјР°СЂС€СЂСѓС‚РёР·Р°С†РёСЏ ----------
 
-// ---------- чаты ----------
-// Сообщения хранятся в D1, а доставляются в реальном времени через Ably.
-// Браузер получает токен только с правом подписки на чаты, которые ему доступны.
+// ---------- С‡Р°С‚С‹ ----------
+// РЎРѕРѕР±С‰РµРЅРёСЏ С…СЂР°РЅСЏС‚СЃСЏ РІ D1, Р° РґРѕСЃС‚Р°РІР»СЏСЋС‚СЃСЏ РІ СЂРµР°Р»СЊРЅРѕРј РІСЂРµРјРµРЅРё С‡РµСЂРµР· Ably.
+// Р‘СЂР°СѓР·РµСЂ РїРѕР»СѓС‡Р°РµС‚ С‚РѕРєРµРЅ С‚РѕР»СЊРєРѕ СЃ РїСЂР°РІРѕРј РїРѕРґРїРёСЃРєРё РЅР° С‡Р°С‚С‹, РєРѕС‚РѕСЂС‹Рµ РµРјСѓ РґРѕСЃС‚СѓРїРЅС‹.
 
 const CHAT_MESSAGE_MAX = 2000;
 
@@ -1241,7 +1241,7 @@ async function accessibleChatIds(env: Env, user: UserRow): Promise<number[]> {
   return rows.results.map((r) => r.id);
 }
 
-// Отправка события в канал чата. Ошибка доставки не ломает сохранение сообщения.
+// РћС‚РїСЂР°РІРєР° СЃРѕР±С‹С‚РёСЏ РІ РєР°РЅР°Р» С‡Р°С‚Р°. РћС€РёР±РєР° РґРѕСЃС‚Р°РІРєРё РЅРµ Р»РѕРјР°РµС‚ СЃРѕС…СЂР°РЅРµРЅРёРµ СЃРѕРѕР±С‰РµРЅРёСЏ.
 async function ablyPublish(env: Env, chatId: number, name: string, data: unknown): Promise<void> {
   if (!env.ABLY_API_KEY) return;
   try {
@@ -1251,15 +1251,15 @@ async function ablyPublish(env: Env, chatId: number, name: string, data: unknown
       body: JSON.stringify({ name, data: JSON.stringify(data) }),
     });
   } catch {
-    // Клиенты при следующем открытии чата загрузят сообщения сами
+    // РљР»РёРµРЅС‚С‹ РїСЂРё СЃР»РµРґСѓСЋС‰РµРј РѕС‚РєСЂС‹С‚РёРё С‡Р°С‚Р° Р·Р°РіСЂСѓР·СЏС‚ СЃРѕРѕР±С‰РµРЅРёСЏ СЃР°РјРё
   }
 }
 
-// Токен Ably: право подписки только на доступные этому участнику чаты (живёт час)
+// РўРѕРєРµРЅ Ably: РїСЂР°РІРѕ РїРѕРґРїРёСЃРєРё С‚РѕР»СЊРєРѕ РЅР° РґРѕСЃС‚СѓРїРЅС‹Рµ СЌС‚РѕРјСѓ СѓС‡Р°СЃС‚РЅРёРєСѓ С‡Р°С‚С‹ (Р¶РёРІС‘С‚ С‡Р°СЃ)
 async function ablyToken(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
-  if (!env.ABLY_API_KEY) return json({ error: "Чаты ещё не подключены" }, 503);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (!env.ABLY_API_KEY) return json({ error: "Р§Р°С‚С‹ РµС‰С‘ РЅРµ РїРѕРґРєР»СЋС‡РµРЅС‹" }, 503);
   const capability: Record<string, string[]> = {};
   const chatIds = await accessibleChatIds(env, user);
   for (const id of chatIds) capability[`chat:${id}`] = ["subscribe"];
@@ -1277,7 +1277,7 @@ async function ablyToken(request: Request, env: Env): Promise<Response> {
     headers: { authorization: `Basic ${btoa(env.ABLY_API_KEY)}`, "content-type": "application/json" },
     body: JSON.stringify({ capability: JSON.stringify(capability), ttl: 3600 * 1000 }),
   });
-  if (!res.ok) return json({ error: "Не удалось подключить чат" }, 502);
+  if (!res.ok) return json({ error: "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕРґРєР»СЋС‡РёС‚СЊ С‡Р°С‚" }, 502);
   return new Response(await res.text(), {
     headers: { "content-type": "application/json; charset=utf-8", ...CORS },
   });
@@ -1285,10 +1285,10 @@ async function ablyToken(request: Request, env: Env): Promise<Response> {
 
 async function listChats(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
-  // «Избранное» — личный чат самого пользователя: создаём, если его ещё нет
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  // В«РР·Р±СЂР°РЅРЅРѕРµВ» вЂ” Р»РёС‡РЅС‹Р№ С‡Р°С‚ СЃР°РјРѕРіРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ: СЃРѕР·РґР°С‘Рј, РµСЃР»Рё РµРіРѕ РµС‰С‘ РЅРµС‚
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO chats (kind, title, personal_key, created_by) VALUES ('favorites', 'Избранное', ?, ?)",
+    "INSERT OR IGNORE INTO chats (kind, title, personal_key, created_by) VALUES ('favorites', 'РР·Р±СЂР°РЅРЅРѕРµ', ?, ?)",
   )
     .bind(`fav:${user.id}`, user.id)
     .run();
@@ -1297,8 +1297,8 @@ async function listChats(request: Request, env: Env): Promise<Response> {
   )
     .bind(user.id, `fav:${user.id}`)
     .run();
-  // Для общего чата и чата комсостава создаём запись о членстве: в ней хранится, что прочитано.
-  // Старые сообщения не считаются непрочитанными.
+  // Р”Р»СЏ РѕР±С‰РµРіРѕ С‡Р°С‚Р° Рё С‡Р°С‚Р° РєРѕРјСЃРѕСЃС‚Р°РІР° СЃРѕР·РґР°С‘Рј Р·Р°РїРёСЃСЊ Рѕ С‡Р»РµРЅСЃС‚РІРµ: РІ РЅРµР№ С…СЂР°РЅРёС‚СЃСЏ, С‡С‚Рѕ РїСЂРѕС‡РёС‚Р°РЅРѕ.
+  // РЎС‚Р°СЂС‹Рµ СЃРѕРѕР±С‰РµРЅРёСЏ РЅРµ СЃС‡РёС‚Р°СЋС‚СЃСЏ РЅРµРїСЂРѕС‡РёС‚Р°РЅРЅС‹РјРё.
   await env.DB.prepare(
     `INSERT OR IGNORE INTO chat_members (chat_id, user_id, last_read_id)
      SELECT c.id, ?, COALESCE((SELECT MAX(id) FROM messages WHERE chat_id = c.id), 0)
@@ -1344,7 +1344,7 @@ async function listChats(request: Request, env: Env): Promise<Response> {
   const chats = rows.results.map((r) => ({
     id: r.id,
     kind: r.kind,
-    title: r.kind === "personal" ? r.other_name ?? "Личный чат" : r.title ?? "",
+    title: r.kind === "personal" ? r.other_name ?? "Р›РёС‡РЅС‹Р№ С‡Р°С‚" : r.title ?? "",
     photo_id: r.kind === "personal" ? r.other_photo : r.photo_id,
     description: r.description,
     invite_mode: r.invite_mode,
@@ -1361,16 +1361,16 @@ async function listChats(request: Request, env: Env): Promise<Response> {
 
 async function createChat(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
 
   if (body.kind === "personal") {
     const otherId = Number(body.user_id);
-    if (!Number.isInteger(otherId) || otherId === user.id) return json({ error: "Выберите собеседника" }, 400);
+    if (!Number.isInteger(otherId) || otherId === user.id) return json({ error: "Р’С‹Р±РµСЂРёС‚Рµ СЃРѕР±РµСЃРµРґРЅРёРєР°" }, 400);
     const other = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'")
       .bind(otherId)
       .first();
-    if (!other) return json({ error: "Участник не найден" }, 404);
+    if (!other) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
     const key = `${Math.min(user.id, otherId)}:${Math.max(user.id, otherId)}`;
     const existing = await env.DB.prepare("SELECT id FROM chats WHERE personal_key = ?")
       .bind(key)
@@ -1389,7 +1389,7 @@ async function createChat(request: Request, env: Env): Promise<Response> {
 
   if (body.kind === "group") {
     const title = str(body.title, 60);
-    if (!title) return json({ error: "Введите название группы" }, 400);
+    if (!title) return json({ error: "Р’РІРµРґРёС‚Рµ РЅР°Р·РІР°РЅРёРµ РіСЂСѓРїРїС‹" }, 400);
     const wanted = new Set<number>([user.id]);
     if (Array.isArray(body.member_ids)) {
       for (const v of body.member_ids) {
@@ -1402,7 +1402,7 @@ async function createChat(request: Request, env: Env): Promise<Response> {
       const ok = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'").bind(id).first();
       if (ok) members.push(id);
     }
-    if (members.length < 2) return json({ error: "Добавьте хотя бы одного участника" }, 400);
+    if (members.length < 2) return json({ error: "Р”РѕР±Р°РІСЊС‚Рµ С…РѕС‚СЏ Р±С‹ РѕРґРЅРѕРіРѕ СѓС‡Р°СЃС‚РЅРёРєР°" }, 400);
     const res = await env.DB.prepare("INSERT INTO chats (kind, title, created_by) VALUES ('group', ?, ?)")
       .bind(title, user.id)
       .run();
@@ -1413,7 +1413,7 @@ async function createChat(request: Request, env: Env): Promise<Response> {
     return json({ id }, 201);
   }
 
-  return json({ error: "Неизвестный тип чата" }, 400);
+  return json({ error: "РќРµРёР·РІРµСЃС‚РЅС‹Р№ С‚РёРї С‡Р°С‚Р°" }, 400);
 }
 
 function publicMessage(r: MessageRow): Record<string, unknown> {
@@ -1452,10 +1452,10 @@ const MESSAGE_SELECT = `SELECT m.id, m.chat_id, m.author_id, u.full_name AS auth
 
 async function listMessages(request: Request, env: Env, chatId: number, url: URL): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const after = Number(url.searchParams.get("after") ?? 0);
   const before = Number(url.searchParams.get("before") ?? 0);
@@ -1497,7 +1497,7 @@ async function listMessages(request: Request, env: Env, chatId: number, url: URL
   });
 }
 
-// Base64 без переполнения стека на длинных файлах
+// Base64 Р±РµР· РїРµСЂРµРїРѕР»РЅРµРЅРёСЏ СЃС‚РµРєР° РЅР° РґР»РёРЅРЅС‹С… С„Р°Р№Р»Р°С…
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -1506,13 +1506,13 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-// Расшифровка голосового через Whisper. Ошибка (например, исчерпан бесплатный лимит) не ломает отправку:
-// в поле transcript остаётся пустая строка, и клиент покажет «не удалось расшифровать».
+// Р Р°СЃС€РёС„СЂРѕРІРєР° РіРѕР»РѕСЃРѕРІРѕРіРѕ С‡РµСЂРµР· Whisper. РћС€РёР±РєР° (РЅР°РїСЂРёРјРµСЂ, РёСЃС‡РµСЂРїР°РЅ Р±РµСЃРїР»Р°С‚РЅС‹Р№ Р»РёРјРёС‚) РЅРµ Р»РѕРјР°РµС‚ РѕС‚РїСЂР°РІРєСѓ:
+// РІ РїРѕР»Рµ transcript РѕСЃС‚Р°С‘С‚СЃСЏ РїСѓСЃС‚Р°СЏ СЃС‚СЂРѕРєР°, Рё РєР»РёРµРЅС‚ РїРѕРєР°Р¶РµС‚ В«РЅРµ СѓРґР°Р»РѕСЃСЊ СЂР°СЃС€РёС„СЂРѕРІР°С‚СЊВ».
 async function transcribeMessage(env: Env, messageId: number, chatId: number, attachmentId: string): Promise<void> {
   let transcript = "";
   try {
     const file = await env.FILES.getWithMetadata(`att:${attachmentId}`, "arrayBuffer");
-    if (!file.value) throw new Error("Файл не найден");
+    if (!file.value) throw new Error("Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ");
     const res = (await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
       audio: bytesToBase64(new Uint8Array(file.value)),
     })) as { text?: string };
@@ -1526,10 +1526,10 @@ async function transcribeMessage(env: Env, messageId: number, chatId: number, at
 
 async function sendMessage(request: Request, env: Env, chatId: number, ctx: ExecutionContext): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const body = await readJson(request);
   const text = str(body.body, CHAT_MESSAGE_MAX);
@@ -1547,15 +1547,15 @@ async function sendMessage(request: Request, env: Env, chatId: number, ctx: Exec
             : attachmentId
             ? "file"
             : null;
-  if (attachmentId && !/^[A-Za-z0-9_-]{10,64}$/.test(attachmentId)) return json({ error: "Неверный файл" }, 400);
-  if (!text && !attachmentId) return json({ error: "Напишите сообщение или прикрепите файл" }, 400);
+  if (attachmentId && !/^[A-Za-z0-9_-]{10,64}$/.test(attachmentId)) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С„Р°Р№Р»" }, 400);
+  if (!text && !attachmentId) return json({ error: "РќР°РїРёС€РёС‚Рµ СЃРѕРѕР±С‰РµРЅРёРµ РёР»Рё РїСЂРёРєСЂРµРїРёС‚Рµ С„Р°Р№Р»" }, 400);
   const linkCanvasId = Number(body.canvas_id) || 0;
   if (linkCanvasId > 0) {
     const own = await env.DB.prepare("SELECT id FROM canvases WHERE id = ? AND chat_id = ? AND author_id = ?")
       .bind(linkCanvasId, chatId, user.id)
       .first();
-    if (!own) return json({ error: "Холст не найден" }, 400);
-    // Повторная отправка того же холста заменяет его прошлую картинку в чате
+    if (!own) return json({ error: "РҐРѕР»СЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
+    // РџРѕРІС‚РѕСЂРЅР°СЏ РѕС‚РїСЂР°РІРєР° С‚РѕРіРѕ Р¶Рµ С…РѕР»СЃС‚Р° Р·Р°РјРµРЅСЏРµС‚ РµРіРѕ РїСЂРѕС€Р»СѓСЋ РєР°СЂС‚РёРЅРєСѓ РІ С‡Р°С‚Рµ
     if (attachmentId && attachmentKind === "image") {
       const prev = await env.DB.prepare(
         "SELECT id FROM messages WHERE chat_id = ? AND canvas_id = ? AND author_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 1",
@@ -1567,7 +1567,7 @@ async function sendMessage(request: Request, env: Env, chatId: number, ctx: Exec
           .bind(attachmentId, attachmentName, prev.id)
           .run();
         const replaced = await env.DB.prepare(`${MESSAGE_SELECT} WHERE m.id = ?`).bind(prev.id).first<MessageRow>();
-        if (!replaced) return json({ error: "Не удалось обновить холст" }, 500);
+        if (!replaced) return json({ error: "РќРµ СѓРґР°Р»РѕСЃСЊ РѕР±РЅРѕРІРёС‚СЊ С…РѕР»СЃС‚" }, 500);
         const updated = { ...publicMessage(replaced), reactions: [] };
         await ablyPublish(env, chatId, "message", updated);
         return json({ message: updated, replaced: true }, 200);
@@ -1579,7 +1579,7 @@ async function sendMessage(request: Request, env: Env, chatId: number, ctx: Exec
     const target = await env.DB.prepare("SELECT id FROM messages WHERE id = ? AND chat_id = ? AND deleted = 0")
       .bind(replyId, chatId)
       .first();
-    if (!target) return json({ error: "Сообщение, на которое вы отвечаете, не найдено" }, 400);
+    if (!target) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ, РЅР° РєРѕС‚РѕСЂРѕРµ РІС‹ РѕС‚РІРµС‡Р°РµС‚Рµ, РЅРµ РЅР°Р№РґРµРЅРѕ" }, 400);
   }
 
   const res = await env.DB.prepare(
@@ -1590,7 +1590,7 @@ async function sendMessage(request: Request, env: Env, chatId: number, ctx: Exec
     .run();
   const messageId = Number(res.meta.last_row_id);
   const row = await env.DB.prepare(`${MESSAGE_SELECT} WHERE m.id = ?`).bind(messageId).first<MessageRow>();
-  if (!row) return json({ error: "Не удалось сохранить" }, 500);
+  if (!row) return json({ error: "РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ" }, 500);
   const message = { ...publicMessage(row), reactions: [] };
   await ablyPublish(env, chatId, "message", message);
   if ((attachmentKind === "audio" || attachmentKind === "video_note") && attachmentId) {
@@ -1613,7 +1613,7 @@ async function sendMessage(request: Request, env: Env, chatId: number, ctx: Exec
   return json({ message }, 201);
 }
 
-// @all: упоминание всех участников; "creator" в mention_mode — только управляющим
+// @all: СѓРїРѕРјРёРЅР°РЅРёРµ РІСЃРµС… СѓС‡Р°СЃС‚РЅРёРєРѕРІ; "creator" РІ mention_mode вЂ” С‚РѕР»СЊРєРѕ СѓРїСЂР°РІР»СЏСЋС‰РёРј
 const ALL_MENTION_RE = /(^|[^\p{L}\p{N}_])@all(?![\p{L}\p{N}_])/iu;
 
 async function wantsMentionAll(env: Env, chatId: number, author: UserRow, text: string, kind: string): Promise<boolean> {
@@ -1627,7 +1627,7 @@ async function wantsMentionAll(env: Env, chatId: number, author: UserRow, text: 
   return isCommittee(author);
 }
 
-// Кто получает уведомление о @all (и о личных упоминаниях): участники чата без автора
+// РљС‚Рѕ РїРѕР»СѓС‡Р°РµС‚ СѓРІРµРґРѕРјР»РµРЅРёРµ Рѕ @all (Рё Рѕ Р»РёС‡РЅС‹С… СѓРїРѕРјРёРЅР°РЅРёСЏС…): СѓС‡Р°СЃС‚РЅРёРєРё С‡Р°С‚Р° Р±РµР· Р°РІС‚РѕСЂР°
 async function audienceIdsExcept(env: Env, chatId: number, kind: string, userId: number): Promise<number[]> {
   let rows;
   if (kind === "general") {
@@ -1648,7 +1648,7 @@ async function audienceIdsExcept(env: Env, chatId: number, kind: string, userId:
   return rows.results.map((r) => r.id);
 }
 
-// Личные упоминания вида @имя: уведомление только тем, кто состоит в чате
+// Р›РёС‡РЅС‹Рµ СѓРїРѕРјРёРЅР°РЅРёСЏ РІРёРґР° @РёРјСЏ: СѓРІРµРґРѕРјР»РµРЅРёРµ С‚РѕР»СЊРєРѕ С‚РµРј, РєС‚Рѕ СЃРѕСЃС‚РѕРёС‚ РІ С‡Р°С‚Рµ
 async function notifyMentioned(env: Env, chatId: number, kind: string, author: UserRow, text: string): Promise<void> {
   const names = [...text.matchAll(/(^|[^\p{L}\p{N}_])@([\p{L}\p{N}_]{3,32})/gu)]
     .map((m) => m[2].toLowerCase())
@@ -1664,13 +1664,13 @@ async function notifyMentioned(env: Env, chatId: number, kind: string, author: U
   if (ids.length > 0) await notifyUsers(env, ids);
 }
 
-// Медиа чата: фото, видео, файлы или ссылки из текста сообщений
+// РњРµРґРёР° С‡Р°С‚Р°: С„РѕС‚Рѕ, РІРёРґРµРѕ, С„Р°Р№Р»С‹ РёР»Рё СЃСЃС‹Р»РєРё РёР· С‚РµРєСЃС‚Р° СЃРѕРѕР±С‰РµРЅРёР№
 async function chatMedia(request: Request, env: Env, chatId: number, url: URL): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const kind = url.searchParams.get("kind") ?? "";
   if (kind === "link") {
     const rows = await env.DB.prepare(
@@ -1689,8 +1689,8 @@ async function chatMedia(request: Request, env: Env, chatId: number, url: URL): 
     }
     return json({ items: items.slice(0, 200) });
   }
-  if (kind !== "image" && kind !== "video" && kind !== "file") return json({ error: "Неверный раздел" }, 400);
-  // Видео в разделе «Видео» — только видеокружки; прикреплённые видеофайлы — в «Файлы»
+  if (kind !== "image" && kind !== "video" && kind !== "file") return json({ error: "РќРµРІРµСЂРЅС‹Р№ СЂР°Р·РґРµР»" }, 400);
+  // Р’РёРґРµРѕ РІ СЂР°Р·РґРµР»Рµ В«Р’РёРґРµРѕВ» вЂ” С‚РѕР»СЊРєРѕ РІРёРґРµРѕРєСЂСѓР¶РєРё; РїСЂРёРєСЂРµРїР»С‘РЅРЅС‹Рµ РІРёРґРµРѕС„Р°Р№Р»С‹ вЂ” РІ В«Р¤Р°Р№Р»С‹В»
   const kinds = kind === "video" ? ["video_note"] : kind === "file" ? ["file", "video"] : ["image"];
   const rows = await env.DB.prepare(
     `SELECT m.id, m.attachment_id, m.attachment_name, m.created_at, u.full_name AS author_name FROM messages m
@@ -1703,13 +1703,13 @@ async function chatMedia(request: Request, env: Env, chatId: number, url: URL): 
   return json({ items: rows.results });
 }
 
-// Поиск по сообщениям чата (без учёта регистра по LIKE, спецсимволы экранируются)
+// РџРѕРёСЃРє РїРѕ СЃРѕРѕР±С‰РµРЅРёСЏРј С‡Р°С‚Р° (Р±РµР· СѓС‡С‘С‚Р° СЂРµРіРёСЃС‚СЂР° РїРѕ LIKE, СЃРїРµС†СЃРёРјРІРѕР»С‹ СЌРєСЂР°РЅРёСЂСѓСЋС‚СЃСЏ)
 async function searchMessages(request: Request, env: Env, chatId: number, url: URL): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
   if (!q) return json({ items: [] });
   const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
@@ -1726,17 +1726,17 @@ async function searchMessages(request: Request, env: Env, chatId: number, url: U
 
 async function createCanvas(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const mode = body.mode === "personal" ? "personal" : "shared";
   const editors = body.editors === "managers" ? "managers" : body.editors === "author" ? "author" : "all";
   let editUntil: string | null = null;
   if (mode === "shared" && typeof body.edit_until === "string" && body.edit_until) {
     const t = Date.parse(body.edit_until);
-    if (!isFinite(t) || t <= Date.now()) return json({ error: "Укажите срок в будущем" }, 400);
+    if (!isFinite(t) || t <= Date.now()) return json({ error: "РЈРєР°Р¶РёС‚Рµ СЃСЂРѕРє РІ Р±СѓРґСѓС‰РµРј" }, 400);
     editUntil = new Date(t).toISOString();
   }
   const created = await env.DB.prepare("INSERT INTO canvases (chat_id, author_id, mode, editors, edit_until) VALUES (?, ?, ?, ?, ?)")
@@ -1745,7 +1745,7 @@ async function createCanvas(request: Request, env: Env, chatId: number): Promise
   return json({ canvas: { id: Number(created.meta.last_row_id), mode, editors, edit_until: editUntil } }, 201);
 }
 
-// ---------- Звонки (1 на 1 и группы до 10 участников). Сигнализация идёт через Ably, медиа — напрямую WebRTC ----------
+// ---------- Р—РІРѕРЅРєРё (1 РЅР° 1 Рё РіСЂСѓРїРїС‹ РґРѕ 10 СѓС‡Р°СЃС‚РЅРёРєРѕРІ). РЎРёРіРЅР°Р»РёР·Р°С†РёСЏ РёРґС‘С‚ С‡РµСЂРµР· Ably, РјРµРґРёР° вЂ” РЅР°РїСЂСЏРјСѓСЋ WebRTC ----------
 const CALL_MAX_PARTICIPANTS = 10;
 
 interface CallRow {
@@ -1762,7 +1762,7 @@ async function callRow(env: Env, id: number): Promise<CallRow | null> {
     .first<CallRow>();
 }
 
-// Участник считается в звонке, пока присылает heartbeat (раз в 20 секунд); иначе он «завис» после закрытия вкладки
+// РЈС‡Р°СЃС‚РЅРёРє СЃС‡РёС‚Р°РµС‚СЃСЏ РІ Р·РІРѕРЅРєРµ, РїРѕРєР° РїСЂРёСЃС‹Р»Р°РµС‚ heartbeat (СЂР°Р· РІ 20 СЃРµРєСѓРЅРґ); РёРЅР°С‡Рµ РѕРЅ В«Р·Р°РІРёСЃВ» РїРѕСЃР»Рµ Р·Р°РєСЂС‹С‚РёСЏ РІРєР»Р°РґРєРё
 const CALL_STALE_MS = 60_000;
 function callStaleCutoff(): string {
   return new Date(Date.now() - CALL_STALE_MS).toISOString();
@@ -1788,16 +1788,16 @@ async function ablyPublishCall(env: Env, callId: number, name: string, data: unk
       body: JSON.stringify({ name, data: JSON.stringify(data) }),
     });
   } catch {
-    // Участники переподключатся сами
+    // РЈС‡Р°СЃС‚РЅРёРєРё РїРµСЂРµРїРѕРґРєР»СЋС‡Р°С‚СЃСЏ СЃР°РјРё
   }
 }
 
 async function startCall(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const video = body.video === true ? 1 : 0;
   let call = await env.DB.prepare("SELECT id, chat_id, video, created_by, ended_at FROM calls WHERE chat_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1")
@@ -1830,15 +1830,15 @@ async function startCall(request: Request, env: Env, chatId: number): Promise<Re
 
 async function joinCall(request: Request, env: Env, callId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await callRow(env, callId);
-  if (!c || c.ended_at) return json({ error: "Звонок уже завершён" }, 410);
+  if (!c || c.ended_at) return json({ error: "Р—РІРѕРЅРѕРє СѓР¶Рµ Р·Р°РІРµСЂС€С‘РЅ" }, 410);
   const chat = await chatById(env, c.chat_id);
-  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const current = await activeParticipants(env, callId);
   const already = current.some((p) => p.user_id === user.id);
   if (!already && current.length >= CALL_MAX_PARTICIPANTS) {
-    return json({ error: `В звонке уже ${CALL_MAX_PARTICIPANTS} участников` }, 400);
+    return json({ error: `Р’ Р·РІРѕРЅРєРµ СѓР¶Рµ ${CALL_MAX_PARTICIPANTS} СѓС‡Р°СЃС‚РЅРёРєРѕРІ` }, 400);
   }
   await env.DB.prepare(
     `INSERT INTO call_participants (call_id, user_id, left_at, last_seen) VALUES (?, ?, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -1856,23 +1856,23 @@ async function joinCall(request: Request, env: Env, callId: number): Promise<Res
 
 async function pingCall(request: Request, env: Env, callId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await callRow(env, callId);
-  if (!c || c.ended_at) return json({ error: "Звонок уже завершён" }, 410);
+  if (!c || c.ended_at) return json({ error: "Р—РІРѕРЅРѕРє СѓР¶Рµ Р·Р°РІРµСЂС€С‘РЅ" }, 410);
   const res = await env.DB.prepare(
     "UPDATE call_participants SET last_seen = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE call_id = ? AND user_id = ? AND left_at IS NULL",
   )
     .bind(callId, user.id)
     .run();
-  if (!res.meta.changes) return json({ error: "Вы не в звонке" }, 403);
+  if (!res.meta.changes) return json({ error: "Р’С‹ РЅРµ РІ Р·РІРѕРЅРєРµ" }, 403);
   return json({ ok: true });
 }
 
 async function leaveCall(request: Request, env: Env, callId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await callRow(env, callId);
-  if (!c) return json({ error: "Звонок не найден" }, 404);
+  if (!c) return json({ error: "Р—РІРѕРЅРѕРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await env.DB.prepare(
     "UPDATE call_participants SET left_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE call_id = ? AND user_id = ? AND left_at IS NULL",
   )
@@ -1889,15 +1889,15 @@ async function leaveCall(request: Request, env: Env, callId: number): Promise<Re
 
 async function signalCall(request: Request, env: Env, callId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const to = Number(body.to) || 0;
   const data = body.data;
-  if (!to || !data || typeof data !== "object") return json({ error: "Неверный сигнал" }, 400);
-  if (JSON.stringify(data).length > 20000) return json({ error: "Слишком большой сигнал" }, 400);
+  if (!to || !data || typeof data !== "object") return json({ error: "РќРµРІРµСЂРЅС‹Р№ СЃРёРіРЅР°Р»" }, 400);
+  if (JSON.stringify(data).length > 20000) return json({ error: "РЎР»РёС€РєРѕРј Р±РѕР»СЊС€РѕР№ СЃРёРіРЅР°Р»" }, 400);
   const participants = await activeParticipants(env, callId);
   if (!participants.some((p) => p.user_id === user.id) || !participants.some((p) => p.user_id === to)) {
-    return json({ error: "Участник не в звонке" }, 403);
+    return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РІ Р·РІРѕРЅРєРµ" }, 403);
   }
   await ablyPublishCall(env, callId, "signal", { from: user.id, to, data });
   return json({ ok: true });
@@ -1905,7 +1905,7 @@ async function signalCall(request: Request, env: Env, callId: number): Promise<R
 
 async function callIce(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const fallback = [{ urls: ["stun:stun.l.google.com:19302"] }];
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return json({ iceServers: fallback, turn: false });
   try {
@@ -1944,7 +1944,7 @@ async function canvasRow(env: Env, id: number): Promise<CanvasRow | null> {
     .first<CanvasRow>();
 }
 
-// Кто может рисовать: личный холст — только автор; общий — по настройке editors и до срока edit_until
+// РљС‚Рѕ РјРѕР¶РµС‚ СЂРёСЃРѕРІР°С‚СЊ: Р»РёС‡РЅС‹Р№ С…РѕР»СЃС‚ вЂ” С‚РѕР»СЊРєРѕ Р°РІС‚РѕСЂ; РѕР±С‰РёР№ вЂ” РїРѕ РЅР°СЃС‚СЂРѕР№РєРµ editors Рё РґРѕ СЃСЂРѕРєР° edit_until
 async function canEditCanvas(env: Env, user: UserRow, c: CanvasRow, chat: ChatRow): Promise<boolean> {
   if (c.mode === "personal") return c.author_id === user.id;
   if (c.edit_until && Date.now() > Date.parse(c.edit_until)) return false;
@@ -1956,14 +1956,14 @@ async function canEditCanvas(env: Env, user: UserRow, c: CanvasRow, chat: ChatRo
   return true;
 }
 
-// История холста: штрихи по порядку, подряд идущие штрихи одного автора (с перерывом до 10 минут) — одна запись
+// РСЃС‚РѕСЂРёСЏ С…РѕР»СЃС‚Р°: С€С‚СЂРёС…Рё РїРѕ РїРѕСЂСЏРґРєСѓ, РїРѕРґСЂСЏРґ РёРґСѓС‰РёРµ С€С‚СЂРёС…Рё РѕРґРЅРѕРіРѕ Р°РІС‚РѕСЂР° (СЃ РїРµСЂРµСЂС‹РІРѕРј РґРѕ 10 РјРёРЅСѓС‚) вЂ” РѕРґРЅР° Р·Р°РїРёСЃСЊ
 async function canvasHistory(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await canvasRow(env, id);
-  if (!c) return json({ error: "Холст не найден" }, 404);
+  if (!c) return json({ error: "РҐРѕР»СЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const chat = await chatById(env, c.chat_id);
-  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     `SELECT s.id, s.author_id, s.data, s.created_at, u.full_name AS author_name,
             (SELECT p.photo_id FROM profiles p WHERE p.user_id = s.author_id) AS author_photo_id
@@ -2003,11 +2003,11 @@ async function canvasHistory(request: Request, env: Env, id: number): Promise<Re
 
 async function getCanvas(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await canvasRow(env, id);
-  if (!c) return json({ error: "Холст не найден" }, 404);
+  if (!c) return json({ error: "РҐРѕР»СЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const chat = await chatById(env, c.chat_id);
-  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare("SELECT id, author_id, data FROM canvas_strokes WHERE canvas_id = ? ORDER BY id LIMIT ?")
     .bind(id, CANVAS_MAX_STROKES)
     .all<{ id: number; author_id: number; data: string }>();
@@ -2028,33 +2028,33 @@ async function getCanvas(request: Request, env: Env, id: number): Promise<Respon
 
 async function addStroke(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await canvasRow(env, id);
-  if (!c) return json({ error: "Холст не найден" }, 404);
+  if (!c) return json({ error: "РҐРѕР»СЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const chat = await chatById(env, c.chat_id);
-  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
-  if (!(await canEditCanvas(env, user, c, chat))) return json({ error: "Редактировать холст сейчас нельзя" }, 403);
+  if (!chat || !(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (!(await canEditCanvas(env, user, c, chat))) return json({ error: "Р РµРґР°РєС‚РёСЂРѕРІР°С‚СЊ С…РѕР»СЃС‚ СЃРµР№С‡Р°СЃ РЅРµР»СЊР·СЏ" }, 403);
 
   const body = await readJson(request);
   const color = typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : null;
-  if (!color) return json({ error: "Неверный цвет" }, 400);
+  if (!color) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С†РІРµС‚" }, 400);
   const width = Number(body.width);
-  if (!(width >= 1 && width <= 40)) return json({ error: "Неверная толщина" }, 400);
+  if (!(width >= 1 && width <= 40)) return json({ error: "РќРµРІРµСЂРЅР°СЏ С‚РѕР»С‰РёРЅР°" }, 400);
   if (!Array.isArray(body.points) || body.points.length < 1 || body.points.length > CANVAS_MAX_POINTS) {
-    return json({ error: "Неверный штрих" }, 400);
+    return json({ error: "РќРµРІРµСЂРЅС‹Р№ С€С‚СЂРёС…" }, 400);
   }
   const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
   const points: [number, number][] = [];
   for (const p of body.points as unknown[]) {
     if (!Array.isArray(p) || typeof p[0] !== "number" || typeof p[1] !== "number" || !isFinite(p[0]) || !isFinite(p[1])) {
-      return json({ error: "Неверная точка" }, 400);
+      return json({ error: "РќРµРІРµСЂРЅР°СЏ С‚РѕС‡РєР°" }, 400);
     }
     points.push([clamp(p[0]), clamp(p[1])]);
   }
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM canvas_strokes WHERE canvas_id = ?")
     .bind(id)
     .first<{ n: number }>();
-  if ((count?.n ?? 0) >= CANVAS_MAX_STROKES) return json({ error: "Холст заполнен" }, 400);
+  if ((count?.n ?? 0) >= CANVAS_MAX_STROKES) return json({ error: "РҐРѕР»СЃС‚ Р·Р°РїРѕР»РЅРµРЅ" }, 400);
 
   const data = JSON.stringify({ color, width, points });
   const res = await env.DB.prepare("INSERT INTO canvas_strokes (canvas_id, author_id, data) VALUES (?, ?, ?)")
@@ -2067,10 +2067,10 @@ async function addStroke(request: Request, env: Env, id: number): Promise<Respon
 
 async function clearCanvas(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const c = await canvasRow(env, id);
-  if (!c) return json({ error: "Холст не найден" }, 404);
-  if (c.author_id !== user.id) return json({ error: "Очистить холст может только автор" }, 403);
+  if (!c) return json({ error: "РҐРѕР»СЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (c.author_id !== user.id) return json({ error: "РћС‡РёСЃС‚РёС‚СЊ С…РѕР»СЃС‚ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ Р°РІС‚РѕСЂ" }, 403);
   await env.DB.prepare("DELETE FROM canvas_strokes WHERE canvas_id = ?").bind(id).run();
   await ablyPublish(env, c.chat_id, "canvas", { id, cleared: true });
   return json({ ok: true });
@@ -2078,15 +2078,15 @@ async function clearCanvas(request: Request, env: Env, id: number): Promise<Resp
 
 async function editMessage(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT author_id, chat_id, deleted FROM messages WHERE id = ?")
     .bind(id)
     .first<{ author_id: number; chat_id: number; deleted: number }>();
-  if (!row) return json({ error: "Сообщение не найдено" }, 404);
-  if (row.author_id !== user.id) return json({ error: "Редактировать можно только свои сообщения" }, 403);
-  if (row.deleted) return json({ error: "Сообщение удалено" }, 400);
+  if (!row) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (row.author_id !== user.id) return json({ error: "Р РµРґР°РєС‚РёСЂРѕРІР°С‚СЊ РјРѕР¶РЅРѕ С‚РѕР»СЊРєРѕ СЃРІРѕРё СЃРѕРѕР±С‰РµРЅРёСЏ" }, 403);
+  if (row.deleted) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ СѓРґР°Р»РµРЅРѕ" }, 400);
   const text = str((await readJson(request)).body, CHAT_MESSAGE_MAX);
-  if (!text) return json({ error: "Текст не может быть пустым" }, 400);
+  if (!text) return json({ error: "РўРµРєСЃС‚ РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РїСѓСЃС‚С‹Рј" }, 400);
   const editedAt = new Date().toISOString();
   await env.DB.prepare("UPDATE messages SET body = ?, edited_at = ? WHERE id = ?").bind(text, editedAt, id).run();
   await ablyPublish(env, row.chat_id, "edit", { id, chat_id: row.chat_id, body: text, edited_at: editedAt });
@@ -2095,16 +2095,16 @@ async function editMessage(request: Request, env: Env, id: number): Promise<Resp
 
 async function deleteMessage(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT author_id, chat_id FROM messages WHERE id = ?")
     .bind(id)
     .first<{ author_id: number; chat_id: number }>();
-  if (!row) return json({ error: "Сообщение не найдено" }, 404);
+  if (!row) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   if (row.author_id !== user.id) {
-    // Комсостав может удалять чужие сообщения только в общем чате и в чате комсостава
+    // РљРѕРјСЃРѕСЃС‚Р°РІ РјРѕР¶РµС‚ СѓРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ СЃРѕРѕР±С‰РµРЅРёСЏ С‚РѕР»СЊРєРѕ РІ РѕР±С‰РµРј С‡Р°С‚Рµ Рё РІ С‡Р°С‚Рµ РєРѕРјСЃРѕСЃС‚Р°РІР°
     const chat = await chatById(env, row.chat_id);
     const moderated = chat?.kind === "general" || chat?.kind === "committee";
-    if (!((await allowed(env, user, "chats_delete_others")) && moderated)) return json({ error: "Нет доступа" }, 403);
+    if (!((await allowed(env, user, "chats_delete_others")) && moderated)) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   }
   const attachment = await env.DB.prepare("SELECT attachment_id FROM messages WHERE id = ?")
     .bind(id)
@@ -2112,7 +2112,7 @@ async function deleteMessage(request: Request, env: Env, id: number): Promise<Re
   await env.DB.prepare("DELETE FROM reactions WHERE target_type = 'message' AND target_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
   await env.DB.prepare("UPDATE chats SET pinned_message_id = NULL WHERE pinned_message_id = ?").bind(id).run();
-  // Файл удаляем, только если его не осталось в пересланных копиях
+  // Р¤Р°Р№Р» СѓРґР°Р»СЏРµРј, С‚РѕР»СЊРєРѕ РµСЃР»Рё РµРіРѕ РЅРµ РѕСЃС‚Р°Р»РѕСЃСЊ РІ РїРµСЂРµСЃР»Р°РЅРЅС‹С… РєРѕРїРёСЏС…
   if (attachment?.attachment_id) {
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE attachment_id = ?")
       .bind(attachment.attachment_id)
@@ -2126,23 +2126,23 @@ async function deleteMessage(request: Request, env: Env, id: number): Promise<Re
   return json({ ok: true });
 }
 
-// Закрепить или открепить сообщение. В группе — кому разрешено менять информацию, в общих чатах — комсоставу
+// Р—Р°РєСЂРµРїРёС‚СЊ РёР»Рё РѕС‚РєСЂРµРїРёС‚СЊ СЃРѕРѕР±С‰РµРЅРёРµ. Р’ РіСЂСѓРїРїРµ вЂ” РєРѕРјСѓ СЂР°Р·СЂРµС€РµРЅРѕ РјРµРЅСЏС‚СЊ РёРЅС„РѕСЂРјР°С†РёСЋ, РІ РѕР±С‰РёС… С‡Р°С‚Р°С… вЂ” РєРѕРјСЃРѕСЃС‚Р°РІСѓ
 async function pinMessage(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const msg = await env.DB.prepare("SELECT chat_id, deleted FROM messages WHERE id = ?")
     .bind(id)
     .first<{ chat_id: number; deleted: number }>();
-  if (!msg || msg.deleted) return json({ error: "Сообщение не найдено" }, 404);
+  if (!msg || msg.deleted) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const chat = await env.DB.prepare("SELECT id, kind, created_by, edit_mode FROM chats WHERE id = ?")
     .bind(msg.chat_id)
     .first<{ id: number; kind: string; created_by: number | null; edit_mode: string }>();
-  if (!chat || !(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "Нет доступа" }, 403);
+  if (!chat || !(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   if (chat.kind === "group" && !(chat.created_by === user.id || chat.edit_mode === "all")) {
-    return json({ error: "Закреплять сообщения может только создатель группы" }, 403);
+    return json({ error: "Р—Р°РєСЂРµРїР»СЏС‚СЊ СЃРѕРѕР±С‰РµРЅРёСЏ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ РіСЂСѓРїРїС‹" }, 403);
   }
   if ((chat.kind === "general" || chat.kind === "committee") && !(await allowed(env, user, "chats_manage_general"))) {
-    return json({ error: "Закреплять сообщения в этом чате может только комсостав" }, 403);
+    return json({ error: "Р—Р°РєСЂРµРїР»СЏС‚СЊ СЃРѕРѕР±С‰РµРЅРёСЏ РІ СЌС‚РѕРј С‡Р°С‚Рµ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
   }
   const body = await readJson(request);
   const pin = body.pinned !== false;
@@ -2151,19 +2151,19 @@ async function pinMessage(request: Request, env: Env, id: number): Promise<Respo
   return json({ ok: true });
 }
 
-// Переслать сообщение в другой чат. Вложение не копируется, а ссылается на тот же файл.
+// РџРµСЂРµСЃР»Р°С‚СЊ СЃРѕРѕР±С‰РµРЅРёРµ РІ РґСЂСѓРіРѕР№ С‡Р°С‚. Р’Р»РѕР¶РµРЅРёРµ РЅРµ РєРѕРїРёСЂСѓРµС‚СЃСЏ, Р° СЃСЃС‹Р»Р°РµС‚СЃСЏ РЅР° С‚РѕС‚ Р¶Рµ С„Р°Р№Р».
 async function forwardMessage(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const src = await env.DB.prepare(`${MESSAGE_SELECT} WHERE m.id = ? AND m.deleted = 0`).bind(id).first<MessageRow>();
-  if (!src) return json({ error: "Сообщение не найдено" }, 404);
+  if (!src) return json({ error: "РЎРѕРѕР±С‰РµРЅРёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const srcChat = await chatById(env, src.chat_id);
-  if (!srcChat || !(await canAccessChat(env, user, srcChat))) return json({ error: "Нет доступа" }, 403);
+  if (!srcChat || !(await canAccessChat(env, user, srcChat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const targetId = Number(body.chat_id);
   const target = Number.isInteger(targetId) && targetId > 0 ? await chatById(env, targetId) : null;
-  if (!target) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, target))) return json({ error: "Нет доступа" }, 403);
+  if (!target) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, target))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const res = await env.DB.prepare(
     `INSERT INTO messages (chat_id, author_id, body, attachment_id, attachment_name, attachment_kind, forwarded_from)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -2187,12 +2187,12 @@ async function forwardMessage(request: Request, env: Env, id: number): Promise<R
 
 async function markRead(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const lastId = Number((await readJson(request)).last_id);
-  if (!Number.isInteger(lastId) || lastId < 0) return json({ error: "Неверный номер сообщения" }, 400);
+  if (!Number.isInteger(lastId) || lastId < 0) return json({ error: "РќРµРІРµСЂРЅС‹Р№ РЅРѕРјРµСЂ СЃРѕРѕР±С‰РµРЅРёСЏ" }, 400);
   await env.DB.prepare(
     `INSERT INTO chat_members (chat_id, user_id, last_read_id) VALUES (?, ?, ?)
      ON CONFLICT (chat_id, user_id) DO UPDATE SET last_read_id = MAX(last_read_id, excluded.last_read_id)`,
@@ -2202,25 +2202,25 @@ async function markRead(request: Request, env: Env, chatId: number): Promise<Res
   return json({ ok: true });
 }
 
-// Фото чата: в групповом чате может менять любой участник, в общих чатах — только комсостав
+// Р¤РѕС‚Рѕ С‡Р°С‚Р°: РІ РіСЂСѓРїРїРѕРІРѕРј С‡Р°С‚Рµ РјРѕР¶РµС‚ РјРµРЅСЏС‚СЊ Р»СЋР±РѕР№ СѓС‡Р°СЃС‚РЅРёРє, РІ РѕР±С‰РёС… С‡Р°С‚Р°С… вЂ” С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ
 async function setChatPhoto(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (chat.kind === "personal" || chat.kind === "favorites") return json({ error: "У этого чата нет своего фото" }, 400);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (chat.kind === "personal" || chat.kind === "favorites") return json({ error: "РЈ СЌС‚РѕРіРѕ С‡Р°С‚Р° РЅРµС‚ СЃРІРѕРµРіРѕ С„РѕС‚Рѕ" }, 400);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   if ((chat.kind === "general" || chat.kind === "committee") && !(await allowed(env, user, "chats_manage_general"))) {
-    return json({ error: "Фото этого чата меняет комсостав" }, 403);
+    return json({ error: "Р¤РѕС‚Рѕ СЌС‚РѕРіРѕ С‡Р°С‚Р° РјРµРЅСЏРµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
   }
   const photoId = str((await readJson(request)).photo_id, 64);
-  if (photoId && !/^[A-Za-z0-9_-]{10,64}$/.test(photoId)) return json({ error: "Неверное фото" }, 400);
+  if (photoId && !/^[A-Za-z0-9_-]{10,64}$/.test(photoId)) return json({ error: "РќРµРІРµСЂРЅРѕРµ С„РѕС‚Рѕ" }, 400);
   await env.DB.prepare("UPDATE chats SET photo_id = ? WHERE id = ?").bind(photoId || null, chatId).run();
   return json({ ok: true });
 }
 
-// Участники чата: в группах и личных — кто в чате, в общих чатах — все участники отряда (или комсостав)
-// Админ группы: её создатель или участник, которого он назначил админом
+// РЈС‡Р°СЃС‚РЅРёРєРё С‡Р°С‚Р°: РІ РіСЂСѓРїРїР°С… Рё Р»РёС‡РЅС‹С… вЂ” РєС‚Рѕ РІ С‡Р°С‚Рµ, РІ РѕР±С‰РёС… С‡Р°С‚Р°С… вЂ” РІСЃРµ СѓС‡Р°СЃС‚РЅРёРєРё РѕС‚СЂСЏРґР° (РёР»Рё РєРѕРјСЃРѕСЃС‚Р°РІ)
+// РђРґРјРёРЅ РіСЂСѓРїРїС‹: РµС‘ СЃРѕР·РґР°С‚РµР»СЊ РёР»Рё СѓС‡Р°СЃС‚РЅРёРє, РєРѕС‚РѕСЂРѕРіРѕ РѕРЅ РЅР°Р·РЅР°С‡РёР» Р°РґРјРёРЅРѕРј
 async function isGroupAdmin(env: Env, chatId: number, userId: number): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 AS ok FROM chats c
@@ -2237,10 +2237,10 @@ async function isGroupMember(env: Env, chatId: number, userId: number): Promise<
   return !!row;
 }
 
-// Участники группы, где пользователь админ: для постановки задач участникам чата
+// РЈС‡Р°СЃС‚РЅРёРєРё РіСЂСѓРїРїС‹, РіРґРµ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊ Р°РґРјРёРЅ: РґР»СЏ РїРѕСЃС‚Р°РЅРѕРІРєРё Р·Р°РґР°С‡ СѓС‡Р°СЃС‚РЅРёРєР°Рј С‡Р°С‚Р°
 async function listAdminChats(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chats = (
     await env.DB.prepare(
       `SELECT c.id, c.title FROM chats c
@@ -2265,17 +2265,17 @@ async function listAdminChats(request: Request, env: Env): Promise<Response> {
   return json({ chats: out });
 }
 
-// Назначить или снять админа группы: только создатель группы
+// РќР°Р·РЅР°С‡РёС‚СЊ РёР»Рё СЃРЅСЏС‚СЊ Р°РґРјРёРЅР° РіСЂСѓРїРїС‹: С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ РіСЂСѓРїРїС‹
 async function setChatAdmin(request: Request, env: Env, chatId: number, targetId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await env.DB.prepare("SELECT id, kind, created_by FROM chats WHERE id = ?")
     .bind(chatId)
     .first<{ id: number; kind: string; created_by: number | null }>();
-  if (!chat || chat.kind !== "group") return json({ error: "Админов назначают только в группе" }, 400);
-  if (chat.created_by !== user.id) return json({ error: "Админов назначает создатель группы" }, 403);
-  if (targetId === user.id) return json({ error: "Создатель и так админ" }, 400);
-  if (!(await isGroupMember(env, chatId, targetId))) return json({ error: "Участник не в группе" }, 400);
+  if (!chat || chat.kind !== "group") return json({ error: "РђРґРјРёРЅРѕРІ РЅР°Р·РЅР°С‡Р°СЋС‚ С‚РѕР»СЊРєРѕ РІ РіСЂСѓРїРїРµ" }, 400);
+  if (chat.created_by !== user.id) return json({ error: "РђРґРјРёРЅРѕРІ РЅР°Р·РЅР°С‡Р°РµС‚ СЃРѕР·РґР°С‚РµР»СЊ РіСЂСѓРїРїС‹" }, 403);
+  if (targetId === user.id) return json({ error: "РЎРѕР·РґР°С‚РµР»СЊ Рё С‚Р°Рє Р°РґРјРёРЅ" }, 400);
+  if (!(await isGroupMember(env, chatId, targetId))) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РІ РіСЂСѓРїРїРµ" }, 400);
   const body = await readJson(request);
   await env.DB.prepare("UPDATE chat_members SET is_admin = ? WHERE chat_id = ? AND user_id = ?")
     .bind(body.admin === true ? 1 : 0, chatId, targetId)
@@ -2285,10 +2285,10 @@ async function setChatAdmin(request: Request, env: Env, chatId: number, targetId
 
 async function listChatMembers(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (!(await canAccessChat(env, user, chat))) return json({ error: "Нет доступа" }, 403);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (!(await canAccessChat(env, user, chat))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const base = `SELECT u.id, u.full_name, u.role, p.photo_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id`;
   let rows;
   if (chat.kind === "general") {
@@ -2320,17 +2320,17 @@ async function listChatMembers(request: Request, env: Env, chatId: number): Prom
   return json({ members, viewer_id: user.id });
 }
 
-// Добавить людей в групповой чат: добавлять может любой участник группы
+// Р”РѕР±Р°РІРёС‚СЊ Р»СЋРґРµР№ РІ РіСЂСѓРїРїРѕРІРѕР№ С‡Р°С‚: РґРѕР±Р°РІР»СЏС‚СЊ РјРѕР¶РµС‚ Р»СЋР±РѕР№ СѓС‡Р°СЃС‚РЅРёРє РіСЂСѓРїРїС‹
 async function addChatMembers(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await env.DB.prepare("SELECT id, kind, created_by, invite_mode FROM chats WHERE id = ?")
     .bind(chatId)
     .first<{ id: number; kind: string; created_by: number | null; invite_mode: string }>();
-  if (!chat || chat.kind !== "group") return json({ error: "Добавлять можно только в группу" }, 400);
-  if (!(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "Нет доступа" }, 403);
+  if (!chat || chat.kind !== "group") return json({ error: "Р”РѕР±Р°РІР»СЏС‚СЊ РјРѕР¶РЅРѕ С‚РѕР»СЊРєРѕ РІ РіСЂСѓРїРїСѓ" }, 400);
+  if (!(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   if (chat.invite_mode === "creator" && chat.created_by !== user.id) {
-    return json({ error: "Приглашать участников может только создатель группы" }, 403);
+    return json({ error: "РџСЂРёРіР»Р°С€Р°С‚СЊ СѓС‡Р°СЃС‚РЅРёРєРѕРІ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ РіСЂСѓРїРїС‹" }, 403);
   }
   const body = await readJson(request);
   const ids = Array.isArray(body.user_ids) ? body.user_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
@@ -2343,18 +2343,18 @@ async function addChatMembers(request: Request, env: Env, chatId: number): Promi
   return json({ ok: true });
 }
 
-// Выйти из группы (личные и общие чаты покинуть нельзя)
+// Р’С‹Р№С‚Рё РёР· РіСЂСѓРїРїС‹ (Р»РёС‡РЅС‹Рµ Рё РѕР±С‰РёРµ С‡Р°С‚С‹ РїРѕРєРёРЅСѓС‚СЊ РЅРµР»СЊР·СЏ)
 async function leaveChat(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat || chat.kind !== "group") return json({ error: "Из этого чата нельзя выйти" }, 400);
+  if (!chat || chat.kind !== "group") return json({ error: "РР· СЌС‚РѕРіРѕ С‡Р°С‚Р° РЅРµР»СЊР·СЏ РІС‹Р№С‚Рё" }, 400);
   await env.DB.prepare("DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?").bind(chatId, user.id).run();
   return json({ ok: true });
 }
 
 
-// ---------- задачи ----------
+// ---------- Р·Р°РґР°С‡Рё ----------
 
 const TASK_TITLE_MAX = 200;
 const TASK_DESC_MAX = 4000;
@@ -2362,7 +2362,7 @@ const TASK_COMMENT_MAX = 1000;
 const TASK_SUBTASK_MAX = 200;
 const TASK_REMINDERS_MAX = 10;
 const TASK_LIMIT = 500;
-const REMIND_BATCH = 20; // напоминаний за одну минуту (бережём лимит подзапросов Workers)
+const REMIND_BATCH = 20; // РЅР°РїРѕРјРёРЅР°РЅРёР№ Р·Р° РѕРґРЅСѓ РјРёРЅСѓС‚Сѓ (Р±РµСЂРµР¶С‘Рј Р»РёРјРёС‚ РїРѕРґР·Р°РїСЂРѕСЃРѕРІ Workers)
 const API_ORIGIN = "https://white-nights-api.white-nights.workers.dev";
 
 interface TaskRow {
@@ -2404,7 +2404,7 @@ interface SubtaskRow {
   assignee_name: string | null;
 }
 
-// Подпункт может получить исполнителя только из тех, кто видит задачу
+// РџРѕРґРїСѓРЅРєС‚ РјРѕР¶РµС‚ РїРѕР»СѓС‡РёС‚СЊ РёСЃРїРѕР»РЅРёС‚РµР»СЏ С‚РѕР»СЊРєРѕ РёР· С‚РµС…, РєС‚Рѕ РІРёРґРёС‚ Р·Р°РґР°С‡Сѓ
 function cleanAssignee(task: TaskRow, raw: unknown): number | null | "bad" {
   if (raw === undefined || raw === null || raw === "") return null;
   const uid = Number(raw);
@@ -2427,7 +2427,7 @@ const TASK_SELECT = `SELECT t.id, t.title, t.description, t.due_date, t.importan
      FROM task_access a JOIN users vu ON vu.id = a.user_id WHERE a.task_id = t.id) AS viewers_json
   FROM tasks t JOIN users cu ON cu.id = t.creator_id JOIN users au ON au.id = t.assignee_id`;
 
-// Задачу видят: её создатель и исполнитель, а также весь комсостав — если задачу назначил комсостав
+// Р—Р°РґР°С‡Сѓ РІРёРґСЏС‚: РµС‘ СЃРѕР·РґР°С‚РµР»СЊ Рё РёСЃРїРѕР»РЅРёС‚РµР»СЊ, Р° С‚Р°РєР¶Рµ РІРµСЃСЊ РєРѕРјСЃРѕСЃС‚Р°РІ вЂ” РµСЃР»Рё Р·Р°РґР°С‡Сѓ РЅР°Р·РЅР°С‡РёР» РєРѕРјСЃРѕСЃС‚Р°РІ
 function canSeeTask(user: UserRow, t: TaskAccessFields): boolean {
   if (t.for_all === 1) return true;
   return (
@@ -2448,7 +2448,7 @@ interface TaskAccessFields {
   needs_confirm?: number;
 }
 
-// Исполнители — видящие, отмеченные как исполнитель (если никого нет — исполнитель создатель/назначенный)
+// РСЃРїРѕР»РЅРёС‚РµР»Рё вЂ” РІРёРґСЏС‰РёРµ, РѕС‚РјРµС‡РµРЅРЅС‹Рµ РєР°Рє РёСЃРїРѕР»РЅРёС‚РµР»СЊ (РµСЃР»Рё РЅРёРєРѕРіРѕ РЅРµС‚ вЂ” РёСЃРїРѕР»РЅРёС‚РµР»СЊ СЃРѕР·РґР°С‚РµР»СЊ/РЅР°Р·РЅР°С‡РµРЅРЅС‹Р№)
 function executorCount(t: { viewers_json?: string | null }): number {
   return parseViewers(t.viewers_json).filter((v) => v.is_executor === 1).length;
 }
@@ -2457,14 +2457,14 @@ function isExecutorOf(user: UserRow, t: TaskAccessFields): boolean {
   return t.assignee_id === user.id || parseViewers(t.viewers_json).some((v) => v.user_id === user.id && v.is_executor === 1);
 }
 
-// Выполнение нужно подтвердить: комсостав поставил задачу, стоит галочка или исполнителей несколько
+// Р’С‹РїРѕР»РЅРµРЅРёРµ РЅСѓР¶РЅРѕ РїРѕРґС‚РІРµСЂРґРёС‚СЊ: РєРѕРјСЃРѕСЃС‚Р°РІ РїРѕСЃС‚Р°РІРёР» Р·Р°РґР°С‡Сѓ, СЃС‚РѕРёС‚ РіР°Р»РѕС‡РєР° РёР»Рё РёСЃРїРѕР»РЅРёС‚РµР»РµР№ РЅРµСЃРєРѕР»СЊРєРѕ
 function requiresConfirm(t: TaskAccessFields): boolean {
   return t.needs_confirm === 1 || t.assigned_by_committee === 1 || t.assigned_by_admin === 1 || executorCount(t) > 1;
 }
 
-// Подтверждает выполнение: при нескольких исполнителях — только создатель, иначе — комсостав
+// РџРѕРґС‚РІРµСЂР¶РґР°РµС‚ РІС‹РїРѕР»РЅРµРЅРёРµ: РїСЂРё РЅРµСЃРєРѕР»СЊРєРёС… РёСЃРїРѕР»РЅРёС‚РµР»СЏС… вЂ” С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ, РёРЅР°С‡Рµ вЂ” РєРѕРјСЃРѕСЃС‚Р°РІ
 async function canConfirm(env: Env, user: UserRow, t: TaskAccessFields & { creator_id: number }): Promise<boolean> {
-  // Задачу, которую поставил админ чата, подтверждает сам админ
+  // Р—Р°РґР°С‡Сѓ, РєРѕС‚РѕСЂСѓСЋ РїРѕСЃС‚Р°РІРёР» Р°РґРјРёРЅ С‡Р°С‚Р°, РїРѕРґС‚РІРµСЂР¶РґР°РµС‚ СЃР°Рј Р°РґРјРёРЅ
   if (t.assigned_by_admin === 1) return t.creator_id === user.id;
   if (executorCount(t) > 1) return t.creator_id === user.id;
   return (t.assigned_by_committee === 1 || t.needs_confirm === 1) && (await allowed(env, user, "tasks_confirm"));
@@ -2486,20 +2486,20 @@ function parseViewers(raw: string | null | undefined): ViewerItem[] {
   }
 }
 
-// null — задача не выделена пользователю; 1 — может редактировать; 0 — только видит
+// null вЂ” Р·Р°РґР°С‡Р° РЅРµ РІС‹РґРµР»РµРЅР° РїРѕР»СЊР·РѕРІР°С‚РµР»СЋ; 1 вЂ” РјРѕР¶РµС‚ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ; 0 вЂ” С‚РѕР»СЊРєРѕ РІРёРґРёС‚
 function viewerAccess(user: UserRow, t: { viewers_json?: string | null }): number | null {
   const found = parseViewers(t.viewers_json).find((v) => v.user_id === user.id);
   return found ? found.can_edit : null;
 }
 
-// Менять подпункты и закрывать задачу могут только создатель и исполнитель
-// Выполненную задачу нельзя редактировать: обычную — когда отмечена, у «Весь отряд» — когда выполнили все
+// РњРµРЅСЏС‚СЊ РїРѕРґРїСѓРЅРєС‚С‹ Рё Р·Р°РєСЂС‹РІР°С‚СЊ Р·Р°РґР°С‡Сѓ РјРѕРіСѓС‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ Рё РёСЃРїРѕР»РЅРёС‚РµР»СЊ
+// Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ: РѕР±С‹С‡РЅСѓСЋ вЂ” РєРѕРіРґР° РѕС‚РјРµС‡РµРЅР°, Сѓ В«Р’РµСЃСЊ РѕС‚СЂСЏРґВ» вЂ” РєРѕРіРґР° РІС‹РїРѕР»РЅРёР»Рё РІСЃРµ
 function isLocked(t: TaskRow): boolean {
   if (t.for_all === 1) return t.members_total > 0 && t.done_count >= t.members_total;
   return t.status === "done";
 }
 
-// Создатель, исполнитель и видящие с правом редактирования
+// РЎРѕР·РґР°С‚РµР»СЊ, РёСЃРїРѕР»РЅРёС‚РµР»СЊ Рё РІРёРґСЏС‰РёРµ СЃ РїСЂР°РІРѕРј СЂРµРґР°РєС‚РёСЂРѕРІР°РЅРёСЏ
 function isTaskParty(user: UserRow, t: TaskAccessFields & { creator_id: number }): boolean {
   return t.creator_id === user.id || isExecutorOf(user, t) || viewerAccess(user, t) === 1;
 }
@@ -2546,14 +2546,14 @@ function cleanDate(value: unknown): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 }
 
-// Самая ранняя допустимая дата срока: вчера по UTC (небольшой запас на часовой пояс)
+// РЎР°РјР°СЏ СЂР°РЅРЅСЏСЏ РґРѕРїСѓСЃС‚РёРјР°СЏ РґР°С‚Р° СЃСЂРѕРєР°: РІС‡РµСЂР° РїРѕ UTC (РЅРµР±РѕР»СЊС€РѕР№ Р·Р°РїР°СЃ РЅР° С‡Р°СЃРѕРІРѕР№ РїРѕСЏСЃ)
 function minDueDate(): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
 
-// Время напоминания приходит как ISO-строка с часовым поясом и хранится в UTC
+// Р’СЂРµРјСЏ РЅР°РїРѕРјРёРЅР°РЅРёСЏ РїСЂРёС…РѕРґРёС‚ РєР°Рє ISO-СЃС‚СЂРѕРєР° СЃ С‡Р°СЃРѕРІС‹Рј РїРѕСЏСЃРѕРј Рё С…СЂР°РЅРёС‚СЃСЏ РІ UTC
 function cleanRemind(value: unknown): string | null {
   const s = str(value, 40);
   if (!s) return null;
@@ -2561,7 +2561,7 @@ function cleanRemind(value: unknown): string | null {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
 
-// Список напоминаний из запроса: уникальные моменты времени, отсортированные
+// РЎРїРёСЃРѕРє РЅР°РїРѕРјРёРЅР°РЅРёР№ РёР· Р·Р°РїСЂРѕСЃР°: СѓРЅРёРєР°Р»СЊРЅС‹Рµ РјРѕРјРµРЅС‚С‹ РІСЂРµРјРµРЅРё, РѕС‚СЃРѕСЂС‚РёСЂРѕРІР°РЅРЅС‹Рµ
 function parseReminders(raw: unknown): string[] | null {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) return null;
@@ -2577,7 +2577,7 @@ function cleanImportance(value: unknown, fallback: number): number {
   return Number.isInteger(n) && n >= 1 && n <= 5 ? n : fallback;
 }
 
-// Проверяет, что вложение загружено; возвращает его имя или null
+// РџСЂРѕРІРµСЂСЏРµС‚, С‡С‚Рѕ РІР»РѕР¶РµРЅРёРµ Р·Р°РіСЂСѓР¶РµРЅРѕ; РІРѕР·РІСЂР°С‰Р°РµС‚ РµРіРѕ РёРјСЏ РёР»Рё null
 async function attachmentName(env: Env, id: string): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return null;
   const att = await env.FILES.getWithMetadata<{ uploadedBy: number; name: string }>(`att:${id}`);
@@ -2585,7 +2585,7 @@ async function attachmentName(env: Env, id: string): Promise<string | null> {
   return att.metadata?.name ?? "file";
 }
 
-// Пуш-уведомления пользователям (текст не передаётся, в браузере показывается общий заголовок)
+// РџСѓС€-СѓРІРµРґРѕРјР»РµРЅРёСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏРј (С‚РµРєСЃС‚ РЅРµ РїРµСЂРµРґР°С‘С‚СЃСЏ, РІ Р±СЂР°СѓР·РµСЂРµ РїРѕРєР°Р·С‹РІР°РµС‚СЃСЏ РѕР±С‰РёР№ Р·Р°РіРѕР»РѕРІРѕРє)
 async function notifyUsers(env: Env, userIds: number[], payload?: { title: string; body: string }): Promise<void> {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || userIds.length === 0) return;
   const marks = userIds.map(() => "?").join(",");
@@ -2597,7 +2597,7 @@ async function notifyUsers(env: Env, userIds: number[], payload?: { title: strin
   await Promise.allSettled(rows.map((r) => sendPush(env, r, API_ORIGIN, payload)));
 }
 
-// Вызывается по расписанию: шлёт напоминания, у которых подошло время
+// Р’С‹Р·С‹РІР°РµС‚СЃСЏ РїРѕ СЂР°СЃРїРёСЃР°РЅРёСЋ: С€Р»С‘С‚ РЅР°РїРѕРјРёРЅР°РЅРёСЏ, Сѓ РєРѕС‚РѕСЂС‹С… РїРѕРґРѕС€Р»Рѕ РІСЂРµРјСЏ
 async function notifyAllApproved(env: Env, exceptId: number): Promise<void> {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
   const rows = (
@@ -2610,7 +2610,7 @@ async function notifyAllApproved(env: Env, exceptId: number): Promise<void> {
   await Promise.allSettled(rows.map((r) => sendPush(env, r, API_ORIGIN)));
 }
 
-// Вызывается по расписанию: шлёт напоминания, у которых подошло время
+// Р’С‹Р·С‹РІР°РµС‚СЃСЏ РїРѕ СЂР°СЃРїРёСЃР°РЅРёСЋ: С€Р»С‘С‚ РЅР°РїРѕРјРёРЅР°РЅРёСЏ, Сѓ РєРѕС‚РѕСЂС‹С… РїРѕРґРѕС€Р»Рѕ РІСЂРµРјСЏ
 async function sendDueReminders(env: Env): Promise<void> {
   const due = (
     await env.DB.prepare(
@@ -2622,22 +2622,22 @@ async function sendDueReminders(env: Env): Promise<void> {
   ).results;
   let allSent = false;
   for (const r of due) {
-    // Рассылка всему отряду занимает много запросов: одну такую за минуту, остальное в следующую
+    // Р Р°СЃСЃС‹Р»РєР° РІСЃРµРјСѓ РѕС‚СЂСЏРґСѓ Р·Р°РЅРёРјР°РµС‚ РјРЅРѕРіРѕ Р·Р°РїСЂРѕСЃРѕРІ: РѕРґРЅСѓ С‚Р°РєСѓСЋ Р·Р° РјРёРЅСѓС‚Сѓ, РѕСЃС‚Р°Р»СЊРЅРѕРµ РІ СЃР»РµРґСѓСЋС‰СѓСЋ
     if (r.for_all === 1) {
       if (allSent) break;
       allSent = true;
     }
-    // Сначала отмечаем, чтобы при сбое напоминание не ушло дважды
+    // РЎРЅР°С‡Р°Р»Р° РѕС‚РјРµС‡Р°РµРј, С‡С‚РѕР±С‹ РїСЂРё СЃР±РѕРµ РЅР°РїРѕРјРёРЅР°РЅРёРµ РЅРµ СѓС€Р»Рѕ РґРІР°Р¶РґС‹
     await env.DB.prepare("UPDATE task_reminders SET sent = 1 WHERE id = ?").bind(r.id).run();
     if (r.for_all === 1) await notifyAllApproved(env, 0);
     else if (r.status === "open") await notifyUsers(env, [r.assignee_id]);
   }
 }
 
-// Заменяет напоминания задачи. Новые моменты не должны быть в прошлом; уже существующие не трогаем.
+// Р—Р°РјРµРЅСЏРµС‚ РЅР°РїРѕРјРёРЅР°РЅРёСЏ Р·Р°РґР°С‡Рё. РќРѕРІС‹Рµ РјРѕРјРµРЅС‚С‹ РЅРµ РґРѕР»Р¶РЅС‹ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј; СѓР¶Рµ СЃСѓС‰РµСЃС‚РІСѓСЋС‰РёРµ РЅРµ С‚СЂРѕРіР°РµРј.
 type HistoryChange = { f: string; from: string | null; to: string | null };
 
-// Запись в историю и отметка «Редактировано»
+// Р—Р°РїРёСЃСЊ РІ РёСЃС‚РѕСЂРёСЋ Рё РѕС‚РјРµС‚РєР° В«Р РµРґР°РєС‚РёСЂРѕРІР°РЅРѕВ»
 async function recordHistory(env: Env, taskId: number, userId: number, changes: HistoryChange[]): Promise<void> {
   if (changes.length === 0) return;
   const now = new Date().toISOString();
@@ -2652,17 +2652,17 @@ async function userName(env: Env, id: number): Promise<string> {
   return u?.full_name ?? "";
 }
 
-// Проверяет новые напоминания: прошлое время для уже существующих не считаем новым
+// РџСЂРѕРІРµСЂСЏРµС‚ РЅРѕРІС‹Рµ РЅР°РїРѕРјРёРЅР°РЅРёСЏ: РїСЂРѕС€Р»РѕРµ РІСЂРµРјСЏ РґР»СЏ СѓР¶Рµ СЃСѓС‰РµСЃС‚РІСѓСЋС‰РёС… РЅРµ СЃС‡РёС‚Р°РµРј РЅРѕРІС‹Рј
 async function checkNewReminders(env: Env, taskId: number, list: string[]): Promise<string | null> {
   const known = new Set(
     (await env.DB.prepare("SELECT remind_at FROM task_reminders WHERE task_id = ?").bind(taskId).all<{ remind_at: string }>())
       .results.map((r) => r.remind_at),
   );
   const now = new Date().toISOString();
-  return list.some((iso) => !known.has(iso) && iso <= now) ? "Напоминание не может быть в прошлом" : null;
+  return list.some((iso) => !known.has(iso) && iso <= now) ? "РќР°РїРѕРјРёРЅР°РЅРёРµ РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" : null;
 }
 
-// Заменяет напоминания задачи (проверку делает вызывающий код до записи)
+// Р—Р°РјРµРЅСЏРµС‚ РЅР°РїРѕРјРёРЅР°РЅРёСЏ Р·Р°РґР°С‡Рё (РїСЂРѕРІРµСЂРєСѓ РґРµР»Р°РµС‚ РІС‹Р·С‹РІР°СЋС‰РёР№ РєРѕРґ РґРѕ Р·Р°РїРёСЃРё)
 async function replaceReminders(env: Env, taskId: number, list: string[]): Promise<void> {
   const existing = (
     await env.DB.prepare("SELECT id, remind_at FROM task_reminders WHERE task_id = ?")
@@ -2678,7 +2678,7 @@ async function replaceReminders(env: Env, taskId: number, list: string[]): Promi
   }
 }
 
-// ---- Доски в стиле Trello: у каждого участника своя доска, свои колонки, карточки — задачи
+// ---- Р”РѕСЃРєРё РІ СЃС‚РёР»Рµ Trello: Сѓ РєР°Р¶РґРѕРіРѕ СѓС‡Р°СЃС‚РЅРёРєР° СЃРІРѕСЏ РґРѕСЃРєР°, СЃРІРѕРё РєРѕР»РѕРЅРєРё, РєР°СЂС‚РѕС‡РєРё вЂ” Р·Р°РґР°С‡Рё
 type BoardRow = { id: number; title: string; color: string; creator_id: number };
 
 const BOARD_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -2689,12 +2689,12 @@ function boardColor(raw: unknown): string | null {
 
 async function boardAccess(env: Env, boardId: number, user: UserRow) {
   const board = await env.DB.prepare("SELECT id, title, color, creator_id FROM boards WHERE id = ?").bind(boardId).first<BoardRow>();
-  if (!board) return { error: json({ error: "Доска не найдена" }, 404) } as const;
+  if (!board) return { error: json({ error: "Р”РѕСЃРєР° РЅРµ РЅР°Р№РґРµРЅР°" }, 404) } as const;
   const isCreator = board.creator_id === user.id;
   const m = await env.DB.prepare("SELECT can_edit FROM board_members WHERE board_id = ? AND user_id = ?")
     .bind(boardId, user.id)
     .first<{ can_edit: number }>();
-  if (!isCreator && !m) return { error: json({ error: "Нет доступа к доске" }, 403) } as const;
+  if (!isCreator && !m) return { error: json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР° Рє РґРѕСЃРєРµ" }, 403) } as const;
   return { board, isCreator, canEdit: isCreator || (m?.can_edit ?? 0) === 1 } as const;
 }
 
@@ -2716,7 +2716,7 @@ async function setBoardMembers(env: Env, boardId: number, creatorId: number, raw
 
 async function listBoards(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const boards = (
     await env.DB.prepare(
       `SELECT b.id, b.title, b.color, b.creator_id, u.full_name AS creator_name,
@@ -2761,16 +2761,16 @@ async function listBoards(request: Request, env: Env): Promise<Response> {
 
 async function createBoard(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const title = str(body.title, 120);
-  if (!title) return json({ error: "Укажите название доски" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ РґРѕСЃРєРё" }, 400);
   const color = boardColor(body.color) ?? DEFAULT_BOARD_COLOR;
   const res = await env.DB.prepare("INSERT INTO boards (title, creator_id, color) VALUES (?, ?, ?)").bind(title, user.id, color).run();
   const id = Number(res.meta.last_row_id);
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO board_columns (board_id, title, position) VALUES (?, ?, 0)").bind(id, "К выполнению"),
-    env.DB.prepare("INSERT INTO board_columns (board_id, title, position) VALUES (?, ?, 1)").bind(id, "В работе"),
+    env.DB.prepare("INSERT INTO board_columns (board_id, title, position) VALUES (?, ?, 0)").bind(id, "Рљ РІС‹РїРѕР»РЅРµРЅРёСЋ"),
+    env.DB.prepare("INSERT INTO board_columns (board_id, title, position) VALUES (?, ?, 1)").bind(id, "Р’ СЂР°Р±РѕС‚Рµ"),
   ]);
   await setBoardMembers(env, id, user.id, body.members);
   return json({ board: { id, title, color } }, 201);
@@ -2778,7 +2778,7 @@ async function createBoard(request: Request, env: Env): Promise<Response> {
 
 async function getBoard(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
   const cols = (
@@ -2823,24 +2823,24 @@ async function getBoard(request: Request, env: Env, boardId: number): Promise<Re
 
 async function updateBoard(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
   const body = await readJson(request);
   if (body.title !== undefined) {
-    if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+    if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
     const title = str(body.title, 120);
-    if (!title) return json({ error: "Укажите название доски" }, 400);
+    if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ РґРѕСЃРєРё" }, 400);
     await env.DB.prepare("UPDATE boards SET title = ? WHERE id = ?").bind(title, boardId).run();
   }
   if (body.color !== undefined) {
-    if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+    if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
     const color = boardColor(body.color);
-    if (!color) return json({ error: "Неверный цвет" }, 400);
+    if (!color) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С†РІРµС‚" }, 400);
     await env.DB.prepare("UPDATE boards SET color = ? WHERE id = ?").bind(color, boardId).run();
   }
   if (body.members !== undefined) {
-    if (!acc.isCreator) return json({ error: "Участников доски меняет её создатель" }, 403);
+    if (!acc.isCreator) return json({ error: "РЈС‡Р°СЃС‚РЅРёРєРѕРІ РґРѕСЃРєРё РјРµРЅСЏРµС‚ РµС‘ СЃРѕР·РґР°С‚РµР»СЊ" }, 403);
     await setBoardMembers(env, boardId, acc.board.creator_id, body.members);
   }
   return json({ ok: true });
@@ -2848,10 +2848,10 @@ async function updateBoard(request: Request, env: Env, boardId: number): Promise
 
 async function deleteBoard(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.isCreator) return json({ error: "Удалить доску может только её создатель" }, 403);
+  if (!acc.isCreator) return json({ error: "РЈРґР°Р»РёС‚СЊ РґРѕСЃРєСѓ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ РµС‘ СЃРѕР·РґР°С‚РµР»СЊ" }, 403);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM board_cards WHERE board_id = ?").bind(boardId),
     env.DB.prepare("DELETE FROM board_columns WHERE board_id = ?").bind(boardId),
@@ -2863,13 +2863,13 @@ async function deleteBoard(request: Request, env: Env, boardId: number): Promise
 
 async function createBoardColumn(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 60);
-  if (!title) return json({ error: "Укажите название колонки" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ РєРѕР»РѕРЅРєРё" }, 400);
   const pos = await env.DB.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS p FROM board_columns WHERE board_id = ?")
     .bind(boardId)
     .first<{ p: number }>();
@@ -2881,22 +2881,22 @@ async function createBoardColumn(request: Request, env: Env, boardId: number): P
 
 async function updateBoardColumn(request: Request, env: Env, boardId: number, colId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   const body = await readJson(request);
   if (body.title !== undefined) {
     const title = str(body.title, 60);
-    if (!title) return json({ error: "Укажите название колонки" }, 400);
+    if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ РєРѕР»РѕРЅРєРё" }, 400);
     await env.DB.prepare("UPDATE board_columns SET title = ? WHERE id = ? AND board_id = ?").bind(title, colId, boardId).run();
   }
   if (body.color !== undefined) {
-    // null — вернуть цвет доски
+    // null вЂ” РІРµСЂРЅСѓС‚СЊ С†РІРµС‚ РґРѕСЃРєРё
     let color: string | null = null;
     if (body.color !== null) {
       color = boardColor(body.color);
-      if (!color) return json({ error: "Неверный цвет" }, 400);
+      if (!color) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С†РІРµС‚" }, 400);
     }
     await env.DB.prepare("UPDATE board_columns SET color = ? WHERE id = ? AND board_id = ?").bind(color, colId, boardId).run();
   }
@@ -2905,10 +2905,10 @@ async function updateBoardColumn(request: Request, env: Env, boardId: number, co
 
 async function deleteBoardColumn(request: Request, env: Env, boardId: number, colId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM board_cards WHERE board_id = ? AND column_id = ?").bind(boardId, colId),
     env.DB.prepare("DELETE FROM board_columns WHERE id = ? AND board_id = ?").bind(colId, boardId),
@@ -2916,15 +2916,15 @@ async function deleteBoardColumn(request: Request, env: Env, boardId: number, co
   return json({ ok: true });
 }
 
-// Порядок карточек во всех колонках сразу: { columns: [{ column_id, task_ids: [...] }] }
+// РџРѕСЂСЏРґРѕРє РєР°СЂС‚РѕС‡РµРє РІРѕ РІСЃРµС… РєРѕР»РѕРЅРєР°С… СЃСЂР°Р·Сѓ: { columns: [{ column_id, task_ids: [...] }] }
 async function saveBoardOrder(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   const body = await readJson(request);
-  if (!Array.isArray(body.columns)) return json({ error: "Неверный формат" }, 400);
+  if (!Array.isArray(body.columns)) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С„РѕСЂРјР°С‚" }, 400);
   const colIds = new Set(
     (await env.DB.prepare("SELECT id FROM board_columns WHERE board_id = ?").bind(boardId).all<{ id: number }>()).results.map((r) => r.id),
   );
@@ -2946,17 +2946,17 @@ async function saveBoardOrder(request: Request, env: Env, boardId: number): Prom
 
 async function addBoardCard(request: Request, env: Env, boardId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   const body = await readJson(request);
   const taskId = Number(body.task_id);
   const colId = Number(body.column_id);
   const col = await env.DB.prepare("SELECT id FROM board_columns WHERE id = ? AND board_id = ?").bind(colId, boardId).first();
-  if (!col) return json({ error: "Колонка не найдена" }, 404);
+  if (!col) return json({ error: "РљРѕР»РѕРЅРєР° РЅРµ РЅР°Р№РґРµРЅР°" }, 404);
   const task = await loadTaskOut(env, taskId, user.id);
-  if (!task) return json({ error: "Задача не найдена" }, 404);
+  if (!task) return json({ error: "Р—Р°РґР°С‡Р° РЅРµ РЅР°Р№РґРµРЅР°" }, 404);
   await env.DB.prepare(
     `INSERT OR IGNORE INTO board_cards (board_id, task_id, column_id, position)
      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM board_cards WHERE column_id = ?))`,
@@ -2966,18 +2966,18 @@ async function addBoardCard(request: Request, env: Env, boardId: number): Promis
   return json({ ok: true }, 201);
 }
 
-// Цвет карточки на конкретной доске; null — вернуть цвет доски
+// Р¦РІРµС‚ РєР°СЂС‚РѕС‡РєРё РЅР° РєРѕРЅРєСЂРµС‚РЅРѕР№ РґРѕСЃРєРµ; null вЂ” РІРµСЂРЅСѓС‚СЊ С†РІРµС‚ РґРѕСЃРєРё
 async function updateBoardCard(request: Request, env: Env, boardId: number, taskId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   const body = await readJson(request);
   let color: string | null = null;
   if (body.color !== null && body.color !== undefined) {
     color = boardColor(body.color);
-    if (!color) return json({ error: "Неверный цвет" }, 400);
+    if (!color) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С†РІРµС‚" }, 400);
   }
   await env.DB.prepare("UPDATE board_cards SET color = ? WHERE board_id = ? AND task_id = ?").bind(color, boardId, taskId).run();
   return json({ ok: true });
@@ -2985,17 +2985,17 @@ async function updateBoardCard(request: Request, env: Env, boardId: number, task
 
 async function removeBoardCard(request: Request, env: Env, boardId: number, taskId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const acc = await boardAccess(env, boardId, user);
   if ("error" in acc) return acc.error;
-  if (!acc.canEdit) return json({ error: "Нет прав менять доску" }, 403);
+  if (!acc.canEdit) return json({ error: "РќРµС‚ РїСЂР°РІ РјРµРЅСЏС‚СЊ РґРѕСЃРєСѓ" }, 403);
   await env.DB.prepare("DELETE FROM board_cards WHERE board_id = ? AND task_id = ?").bind(boardId, taskId).run();
   return json({ ok: true });
 }
 
 async function listTasks(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const rows = (
     await env.DB.prepare(
       `${TASK_SELECT} WHERE t.creator_id = ? OR t.assignee_id = ? OR t.for_all = 1 OR (? = 1 AND t.assigned_by_committee = 1)
@@ -3018,10 +3018,10 @@ async function listTasks(request: Request, env: Env): Promise<Response> {
   return json({ tasks: rows.map((r) => shapeTask(r, byTask.get(r.id) ?? [])), me: user.id });
 }
 
-// Счётчик для значка в меню: открытые задачи, которые ждут самого пользователя
+// РЎС‡С‘С‚С‡РёРє РґР»СЏ Р·РЅР°С‡РєР° РІ РјРµРЅСЋ: РѕС‚РєСЂС‹С‚С‹Рµ Р·Р°РґР°С‡Рё, РєРѕС‚РѕСЂС‹Рµ Р¶РґСѓС‚ СЃР°РјРѕРіРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ
 async function taskBadge(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS open FROM tasks t WHERE (t.for_all = 0 AND t.assignee_id = ? AND t.status = 'open')
        OR (t.for_all = 1 AND NOT EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.user_id = ?))`,
@@ -3031,24 +3031,24 @@ async function taskBadge(request: Request, env: Env): Promise<Response> {
   return json({ open: row?.open ?? 0 });
 }
 
-// Список видящих: только одобренные пользователи, без создателя
+// РЎРїРёСЃРѕРє РІРёРґСЏС‰РёС…: С‚РѕР»СЊРєРѕ РѕРґРѕР±СЂРµРЅРЅС‹Рµ РїРѕР»СЊР·РѕРІР°С‚РµР»Рё, Р±РµР· СЃРѕР·РґР°С‚РµР»СЏ
 async function cleanViewers(
   env: Env,
   raw: unknown,
   skip: number[],
 ): Promise<{ user_id: number; can_edit: number; is_executor: number }[] | string> {
-  if (!Array.isArray(raw)) return "Неверный список видящих";
+  if (!Array.isArray(raw)) return "РќРµРІРµСЂРЅС‹Р№ СЃРїРёСЃРѕРє РІРёРґСЏС‰РёС…";
   const picked = new Map<number, { can_edit: number; is_executor: number }>();
   for (const item of raw.slice(0, 200)) {
     const v = item as { user_id?: unknown; can_edit?: unknown; is_executor?: unknown } | null;
     const uid = Number(v?.user_id);
-    if (!Number.isInteger(uid) || uid <= 0) return "Неверный список видящих";
+    if (!Number.isInteger(uid) || uid <= 0) return "РќРµРІРµСЂРЅС‹Р№ СЃРїРёСЃРѕРє РІРёРґСЏС‰РёС…";
     if (skip.includes(uid)) continue;
     picked.set(uid, { can_edit: v?.can_edit === true ? 1 : 0, is_executor: v?.is_executor === true ? 1 : 0 });
   }
   for (const uid of picked.keys()) {
     const ok = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'").bind(uid).first();
-    if (!ok) return "Пользователь не найден";
+    if (!ok) return "РџРѕР»СЊР·РѕРІР°С‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ";
   }
   return [...picked].map(([user_id, f]) => ({ user_id, ...f }));
 }
@@ -3066,7 +3066,7 @@ async function replaceViewers(
   }
 }
 
-// Уведомляет тех, кто должен подтвердить выполнение
+// РЈРІРµРґРѕРјР»СЏРµС‚ С‚РµС…, РєС‚Рѕ РґРѕР»Р¶РµРЅ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РІС‹РїРѕР»РЅРµРЅРёРµ
 async function notifyConfirmers(env: Env, t: TaskAccessFields & { creator_id: number }, exceptId: number): Promise<void> {
   if (executorCount(t) > 1) {
     if (t.creator_id !== exceptId) await notifyUsers(env, [t.creator_id]);
@@ -3082,7 +3082,7 @@ async function notifyConfirmers(env: Env, t: TaskAccessFields & { creator_id: nu
   if (ids.length) await notifyUsers(env, ids);
 }
 
-// Все подпункты выполнены — задача выполняется сама; снят хотя бы один — открывается снова
+// Р’СЃРµ РїРѕРґРїСѓРЅРєС‚С‹ РІС‹РїРѕР»РЅРµРЅС‹ вЂ” Р·Р°РґР°С‡Р° РІС‹РїРѕР»РЅСЏРµС‚СЃСЏ СЃР°РјР°; СЃРЅСЏС‚ С…РѕС‚СЏ Р±С‹ РѕРґРёРЅ вЂ” РѕС‚РєСЂС‹РІР°РµС‚СЃСЏ СЃРЅРѕРІР°
 async function syncSubtaskStatus(env: Env, taskId: number): Promise<void> {
   const c = await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done FROM task_subtasks WHERE task_id = ?")
     .bind(taskId)
@@ -3106,15 +3106,15 @@ async function syncSubtaskStatus(env: Env, taskId: number): Promise<void> {
 
 async function createTask(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const title = str(body.title, TASK_TITLE_MAX);
-  if (!title) return json({ error: "Укажите название задачи" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ Р·Р°РґР°С‡Рё" }, 400);
   const forAll = body.assignee_id === "all";
-  if (forAll && !(await allowed(env, user, "tasks_assign_all"))) return json({ error: "Задачу всему отряду ставит комсостав" }, 403);
+  if (forAll && !(await allowed(env, user, "tasks_assign_all"))) return json({ error: "Р—Р°РґР°С‡Сѓ РІСЃРµРјСѓ РѕС‚СЂСЏРґСѓ СЃС‚Р°РІРёС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
   let assigneeId = forAll || body.assignee_id === undefined ? user.id : Number(body.assignee_id);
-  if (!Number.isInteger(assigneeId) || assigneeId <= 0) return json({ error: "Неверный исполнитель" }, 400);
-  // Другим участникам задачу ставит комсостав или админ группы, в которой состоит исполнитель
+  if (!Number.isInteger(assigneeId) || assigneeId <= 0) return json({ error: "РќРµРІРµСЂРЅС‹Р№ РёСЃРїРѕР»РЅРёС‚РµР»СЊ" }, 400);
+  // Р”СЂСѓРіРёРј СѓС‡Р°СЃС‚РЅРёРєР°Рј Р·Р°РґР°С‡Сѓ СЃС‚Р°РІРёС‚ РєРѕРјСЃРѕСЃС‚Р°РІ РёР»Рё Р°РґРјРёРЅ РіСЂСѓРїРїС‹, РІ РєРѕС‚РѕСЂРѕР№ СЃРѕСЃС‚РѕРёС‚ РёСЃРїРѕР»РЅРёС‚РµР»СЊ
   const chatIdRaw = body.chat_id === undefined || body.chat_id === null ? null : Number(body.chat_id);
   let byAdmin = false;
   if (!forAll && assigneeId !== user.id && !(await allowed(env, user, "tasks_assign_others"))) {
@@ -3123,33 +3123,33 @@ async function createTask(request: Request, env: Env): Promise<Response> {
       Number.isInteger(chatIdRaw) &&
       (await isGroupAdmin(env, chatIdRaw, user.id)) &&
       (await isGroupMember(env, chatIdRaw, assigneeId));
-    if (!adminMayAssign) return json({ error: "Задачи другим назначает комсостав или админ чата" }, 403);
+    if (!adminMayAssign) return json({ error: "Р—Р°РґР°С‡Рё РґСЂСѓРіРёРј РЅР°Р·РЅР°С‡Р°РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ РёР»Рё Р°РґРјРёРЅ С‡Р°С‚Р°" }, 403);
     byAdmin = true;
   }
   const assignee = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'")
     .bind(assigneeId)
     .first<{ id: number }>();
-  if (!assignee) return json({ error: "Исполнитель не найден" }, 400);
+  if (!assignee) return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
 
   const dueDate = cleanDate(body.due_date);
-  if (dueDate && dueDate < minDueDate()) return json({ error: "Срок не может быть в прошлом" }, 400);
+  if (dueDate && dueDate < minDueDate()) return json({ error: "РЎСЂРѕРє РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" }, 400);
   const reminders = parseReminders(body.reminders);
-  if (!reminders) return json({ error: "Неверный формат напоминаний" }, 400);
+  if (!reminders) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С„РѕСЂРјР°С‚ РЅР°РїРѕРјРёРЅР°РЅРёР№" }, 400);
   const now = new Date().toISOString();
-  if (reminders.some((iso) => iso <= now)) return json({ error: "Напоминание не может быть в прошлом" }, 400);
+  if (reminders.some((iso) => iso <= now)) return json({ error: "РќР°РїРѕРјРёРЅР°РЅРёРµ РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" }, 400);
 
   const attachmentId = str(body.attachment_id, 64) || null;
   let attName: string | null = null;
   if (attachmentId) {
     attName = await attachmentName(env, attachmentId);
-    if (!attName) return json({ error: "Файл не найден" }, 400);
+    if (!attName) return json({ error: "Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ" }, 400);
   }
   let viewers = body.viewers === undefined ? [] : await cleanViewers(env, body.viewers, [user.id]);
   if (typeof viewers === "string") return json({ error: viewers }, 400);
   if (forAll) viewers = viewers.map((v) => ({ ...v, is_executor: 0 }));
   const execs = viewers.filter((v) => v.is_executor === 1);
   if (!forAll && execs.length) {
-    if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
+    if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Р—Р°РґР°С‡Рё РґСЂСѓРіРёРј РЅР°Р·РЅР°С‡Р°РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
     assigneeId = execs[0].user_id;
   }
   const needsConfirm = isCommittee(user) && body.needs_confirm === true ? 1 : 0;
@@ -3179,7 +3179,7 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   const id = Number(result.meta.last_row_id);
   await replaceReminders(env, id, reminders);
   await replaceViewers(env, id, viewers);
-  // Подпункты, заданные сразу при создании
+  // РџРѕРґРїСѓРЅРєС‚С‹, Р·Р°РґР°РЅРЅС‹Рµ СЃСЂР°Р·Сѓ РїСЂРё СЃРѕР·РґР°РЅРёРё
   const subtaskTitles: string[] = [];
   if (Array.isArray(body.subtasks)) {
     for (const item of body.subtasks.slice(0, 50)) {
@@ -3200,17 +3200,17 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   return json({ task: await loadTaskOut(env, id, user.id) }, 201);
 }
 
-// Создатель меняет всё, исполнитель — только напоминания
+// РЎРѕР·РґР°С‚РµР»СЊ РјРµРЅСЏРµС‚ РІСЃС‘, РёСЃРїРѕР»РЅРёС‚РµР»СЊ вЂ” С‚РѕР»СЊРєРѕ РЅР°РїРѕРјРёРЅР°РЅРёСЏ
 async function updateTask(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const isCreator = task.creator_id === user.id;
-  // Создатель и видящие с правом редактирования меняют всё, исполнитель — только напоминания
+  // РЎРѕР·РґР°С‚РµР»СЊ Рё РІРёРґСЏС‰РёРµ СЃ РїСЂР°РІРѕРј СЂРµРґР°РєС‚РёСЂРѕРІР°РЅРёСЏ РјРµРЅСЏСЋС‚ РІСЃС‘, РёСЃРїРѕР»РЅРёС‚РµР»СЊ вЂ” С‚РѕР»СЊРєРѕ РЅР°РїРѕРјРёРЅР°РЅРёСЏ
   const canEdit = isCreator || viewerAccess(user, task) === 1;
-  if (!canEdit && task.assignee_id !== user.id) return json({ error: "Нет доступа" }, 403);
-  if (isLocked(task)) return json({ error: "Выполненную задачу нельзя редактировать" }, 403);
+  if (!canEdit && task.assignee_id !== user.id) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (isLocked(task)) return json({ error: "Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ" }, 403);
   const body = await readJson(request);
 
   let title = task.title;
@@ -3223,25 +3223,25 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
   if (canEdit) {
     if (body.title !== undefined) {
       title = str(body.title, TASK_TITLE_MAX);
-      if (!title) return json({ error: "Укажите название задачи" }, 400);
+      if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ Р·Р°РґР°С‡Рё" }, 400);
     }
     if (body.description !== undefined) description = str(body.description, TASK_DESC_MAX);
     if (body.due_date !== undefined) {
       dueDate = cleanDate(body.due_date);
-      // Прошлый срок не ставим, но старую задачу с уже прошедшим сроком можно править
+      // РџСЂРѕС€Р»С‹Р№ СЃСЂРѕРє РЅРµ СЃС‚Р°РІРёРј, РЅРѕ СЃС‚Р°СЂСѓСЋ Р·Р°РґР°С‡Сѓ СЃ СѓР¶Рµ РїСЂРѕС€РµРґС€РёРј СЃСЂРѕРєРѕРј РјРѕР¶РЅРѕ РїСЂР°РІРёС‚СЊ
       if (dueDate && dueDate !== task.due_date && dueDate < minDueDate()) {
-        return json({ error: "Срок не может быть в прошлом" }, 400);
+        return json({ error: "РЎСЂРѕРє РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" }, 400);
       }
     }
     if (body.importance !== undefined) importance = cleanImportance(body.importance, importance);
     if (body.assignee_id !== undefined) {
       const wantAll = body.assignee_id === "all";
-      if (wantAll !== (task.for_all === 1)) return json({ error: "Тип исполнителя менять нельзя" }, 400);
+      if (wantAll !== (task.for_all === 1)) return json({ error: "РўРёРї РёСЃРїРѕР»РЅРёС‚РµР»СЏ РјРµРЅСЏС‚СЊ РЅРµР»СЊР·СЏ" }, 400);
       const nid = Number(body.assignee_id);
       if (!wantAll && nid !== task.assignee_id) {
-        if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
+        if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Р—Р°РґР°С‡Рё РґСЂСѓРіРёРј РЅР°Р·РЅР°С‡Р°РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
         const exists = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'").bind(nid).first();
-        if (!Number.isInteger(nid) || nid <= 0 || !exists) return json({ error: "Исполнитель не найден" }, 400);
+        if (!Number.isInteger(nid) || nid <= 0 || !exists) return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
         assigneeId = nid;
       }
     }
@@ -3250,11 +3250,11 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
       attachmentLabel = null;
       if (attachmentId) {
         attachmentLabel = await attachmentName(env, attachmentId);
-        if (!attachmentLabel) return json({ error: "Файл не найден" }, 400);
+        if (!attachmentLabel) return json({ error: "Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ" }, 400);
       }
     }
   }
-  // Видящих может менять только создатель
+  // Р’РёРґСЏС‰РёС… РјРѕР¶РµС‚ РјРµРЅСЏС‚СЊ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ
   let newViewers: { user_id: number; can_edit: number; is_executor: number }[] | null = null;
   if (isCreator && body.viewers !== undefined) {
     const cleaned = await cleanViewers(env, body.viewers, [task.creator_id]);
@@ -3262,7 +3262,7 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
     newViewers = task.for_all === 1 ? cleaned.map((v) => ({ ...v, is_executor: 0 })) : cleaned;
     const execs = newViewers.filter((v) => v.is_executor === 1);
     if (task.for_all !== 1) {
-      if (execs.length && !(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачи другим назначает комсостав" }, 403);
+      if (execs.length && !(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Р—Р°РґР°С‡Рё РґСЂСѓРіРёРј РЅР°Р·РЅР°С‡Р°РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
       assigneeId = execs.length ? execs[0].user_id : task.creator_id;
     }
   }
@@ -3271,11 +3271,11 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
   if (isCommittee(user) && body.needs_confirm !== undefined) needsConfirm = body.needs_confirm === true ? 1 : 0;
   if (isCommittee(user) && body.confirm_condition !== undefined) confirmCondition = str(body.confirm_condition, 500) || null;
   if (!needsConfirm) confirmCondition = null;
-  // Новые напоминания проверяем до записи, чтобы при ошибке ничего не менялось
+  // РќРѕРІС‹Рµ РЅР°РїРѕРјРёРЅР°РЅРёСЏ РїСЂРѕРІРµСЂСЏРµРј РґРѕ Р·Р°РїРёСЃРё, С‡С‚РѕР±С‹ РїСЂРё РѕС€РёР±РєРµ РЅРёС‡РµРіРѕ РЅРµ РјРµРЅСЏР»РѕСЃСЊ
   let reminderList: string[] | null = null;
   if (body.reminders !== undefined) {
     reminderList = parseReminders(body.reminders);
-    if (!reminderList) return json({ error: "Неверный формат напоминаний" }, 400);
+    if (!reminderList) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С„РѕСЂРјР°С‚ РЅР°РїРѕРјРёРЅР°РЅРёР№" }, 400);
     const err = await checkNewReminders(env, id, reminderList);
     if (err) return json({ error: err }, 400);
   }
@@ -3290,7 +3290,7 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
   const oldViewers = parseViewers(task.viewers_json);
   if (newViewers) {
     const describe = (list: { user_id: number; can_edit: number; name?: string }[]) =>
-      list.length ? list.map((v) => `${v.name ?? ""}${v.can_edit ? " (ред.)" : ""}`).join(", ") : null;
+      list.length ? list.map((v) => `${v.name ?? ""}${v.can_edit ? " (СЂРµРґ.)" : ""}`).join(", ") : null;
     const before = describe(oldViewers);
     const after = describe(await Promise.all(newViewers.map(async (v) => ({ ...v, name: await userName(env, v.user_id) }))));
     if (before !== after) changes.push({ f: "viewers", from: before, to: after });
@@ -3327,9 +3327,9 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
 
 async function listTaskHistory(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const rows = (
     await env.DB.prepare(
       `SELECT h.id, h.changes, h.created_at, u.full_name AS user_name FROM task_history h
@@ -3343,34 +3343,34 @@ async function listTaskHistory(request: Request, env: Env, id: number): Promise<
   });
 }
 
-// Перенос задачи на другой день (срок меняется у всех, кто видит задачу)
+// РџРµСЂРµРЅРѕСЃ Р·Р°РґР°С‡Рё РЅР° РґСЂСѓРіРѕР№ РґРµРЅСЊ (СЃСЂРѕРє РјРµРЅСЏРµС‚СЃСЏ Сѓ РІСЃРµС…, РєС‚Рѕ РІРёРґРёС‚ Р·Р°РґР°С‡Сѓ)
 async function setTaskDue(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
-  if (!isTaskParty(user, task)) return json({ error: "Нет доступа" }, 403);
-  if (task.status === "done") return json({ error: "Выполненную задачу нельзя переносить" }, 400);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (!isTaskParty(user, task)) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (task.status === "done") return json({ error: "Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ РїРµСЂРµРЅРѕСЃРёС‚СЊ" }, 400);
   const body = await readJson(request);
   const due = cleanDate(body.due_date);
-  if (!due) return json({ error: "Неверная дата" }, 400);
-  if (due < minDueDate()) return json({ error: "Срок не может быть в прошлом" }, 400);
+  if (!due) return json({ error: "РќРµРІРµСЂРЅР°СЏ РґР°С‚Р°" }, 400);
+  if (due < minDueDate()) return json({ error: "РЎСЂРѕРє РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" }, 400);
   await env.DB.prepare("UPDATE tasks SET due_date = ? WHERE id = ?").bind(due, id).run();
   return json({ ok: true });
 }
 
-// Цвет задачи в списке; null — без цвета. Меняют те, кто участвует в задаче
+// Р¦РІРµС‚ Р·Р°РґР°С‡Рё РІ СЃРїРёСЃРєРµ; null вЂ” Р±РµР· С†РІРµС‚Р°. РњРµРЅСЏСЋС‚ С‚Рµ, РєС‚Рѕ СѓС‡Р°СЃС‚РІСѓРµС‚ РІ Р·Р°РґР°С‡Рµ
 async function setTaskColor(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
-  if (!isTaskParty(user, task)) return json({ error: "Нет доступа" }, 403);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (!isTaskParty(user, task)) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   let color: string | null = null;
   if (body.color !== null && body.color !== undefined) {
     color = boardColor(body.color);
-    if (!color) return json({ error: "Неверный цвет" }, 400);
+    if (!color) return json({ error: "РќРµРІРµСЂРЅС‹Р№ С†РІРµС‚" }, 400);
   }
   await env.DB.prepare("UPDATE tasks SET color = ? WHERE id = ?").bind(color, id).run();
   return json({ ok: true });
@@ -3378,13 +3378,13 @@ async function setTaskColor(request: Request, env: Env, id: number): Promise<Res
 
 async function setTaskStatus(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const body = await readJson(request);
   const done = body.done === true;
   if (task.for_all === 1) {
-    // Задача всему отряду: отметка только для самого пользователя
+    // Р—Р°РґР°С‡Р° РІСЃРµРјСѓ РѕС‚СЂСЏРґСѓ: РѕС‚РјРµС‚РєР° С‚РѕР»СЊРєРѕ РґР»СЏ СЃР°РјРѕРіРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ
     if (done) {
       await env.DB.prepare("INSERT OR REPLACE INTO task_done (task_id, user_id, done_at) VALUES (?, ?, ?)")
         .bind(id, user.id, new Date().toISOString())
@@ -3398,7 +3398,7 @@ async function setTaskStatus(request: Request, env: Env, id: number): Promise<Re
   const needs = requiresConfirm(task);
   let next: string;
   if (!done) {
-    if (!isTaskParty(user, task) && !confirmer) return json({ error: "Нет доступа" }, 403);
+    if (!isTaskParty(user, task) && !confirmer) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
     next = "open";
   } else if (confirmer) {
     next = "done";
@@ -3407,13 +3407,13 @@ async function setTaskStatus(request: Request, env: Env, id: number): Promise<Re
   } else if (task.creator_id === user.id && !needs) {
     next = "done";
   } else {
-    return json({ error: "Отметить выполнение может исполнитель, а подтвердить — проверяющий" }, 403);
+    return json({ error: "РћС‚РјРµС‚РёС‚СЊ РІС‹РїРѕР»РЅРµРЅРёРµ РјРѕР¶РµС‚ РёСЃРїРѕР»РЅРёС‚РµР»СЊ, Р° РїРѕРґС‚РІРµСЂРґРёС‚СЊ вЂ” РїСЂРѕРІРµСЂСЏСЋС‰РёР№" }, 403);
   }
   await env.DB.prepare("UPDATE tasks SET status = ?, done_at = ? WHERE id = ?")
     .bind(next, next === "done" ? new Date().toISOString() : null, id)
     .run();
   if (next === "waiting" && task.status !== "waiting") await notifyConfirmers(env, task, user.id);
-  // Задача, которую назначил комсостав, выполнена — уведомляем весь комсостав
+  // Р—Р°РґР°С‡Р°, РєРѕС‚РѕСЂСѓСЋ РЅР°Р·РЅР°С‡РёР» РєРѕРјСЃРѕСЃС‚Р°РІ, РІС‹РїРѕР»РЅРµРЅР° вЂ” СѓРІРµРґРѕРјР»СЏРµРј РІРµСЃСЊ РєРѕРјСЃРѕСЃС‚Р°РІ
   if (next === "done" && task.status !== "done" && task.assigned_by_committee === 1) {
     const committeeIds = (
       await env.DB.prepare(
@@ -3429,10 +3429,10 @@ async function setTaskStatus(request: Request, env: Env, id: number): Promise<Re
 
 async function deleteTask(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
-  if (task.creator_id !== user.id) return json({ error: "Удалить задачу может её создатель" }, 403);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (task.creator_id !== user.id) return json({ error: "РЈРґР°Р»РёС‚СЊ Р·Р°РґР°С‡Сѓ РјРѕР¶РµС‚ РµС‘ СЃРѕР·РґР°С‚РµР»СЊ" }, 403);
   await env.DB.prepare("DELETE FROM task_reminders WHERE task_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM task_subtasks WHERE task_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM task_comments WHERE task_id = ?").bind(id).run();
@@ -3448,9 +3448,9 @@ async function deleteTask(request: Request, env: Env, id: number): Promise<Respo
 
 async function listTaskComments(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const rows = (
     await env.DB.prepare(
       `SELECT c.id, c.body, c.created_at, c.author_id, u.full_name AS author_name
@@ -3464,33 +3464,33 @@ async function listTaskComments(request: Request, env: Env, id: number): Promise
 
 async function addTaskComment(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, id, user.id);
-  if (!task || !canSeeTask(user, task)) return json({ error: "Не найдено" }, 404);
+  if (!task || !canSeeTask(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const body = await readJson(request);
   const text = str(body.body, TASK_COMMENT_MAX);
-  if (!text) return json({ error: "Напишите комментарий" }, 400);
+  if (!text) return json({ error: "РќР°РїРёС€РёС‚Рµ РєРѕРјРјРµРЅС‚Р°СЂРёР№" }, 400);
   await env.DB.prepare("INSERT INTO task_comments (task_id, author_id, body) VALUES (?, ?, ?)")
     .bind(id, user.id, text)
     .run();
-  // Уведомляем другую сторону: если пишет исполнитель — создателя, и наоборот
+  // РЈРІРµРґРѕРјР»СЏРµРј РґСЂСѓРіСѓСЋ СЃС‚РѕСЂРѕРЅСѓ: РµСЃР»Рё РїРёС€РµС‚ РёСЃРїРѕР»РЅРёС‚РµР»СЊ вЂ” СЃРѕР·РґР°С‚РµР»СЏ, Рё РЅР°РѕР±РѕСЂРѕС‚
   const other = user.id === task.creator_id ? task.assignee_id : task.creator_id;
   if (other !== user.id) await notifyUsers(env, [other]);
   return json({ ok: true }, 201);
 }
 
-// Подпункты: добавлять, отмечать и удалять могут создатель и исполнитель
+// РџРѕРґРїСѓРЅРєС‚С‹: РґРѕР±Р°РІР»СЏС‚СЊ, РѕС‚РјРµС‡Р°С‚СЊ Рё СѓРґР°Р»СЏС‚СЊ РјРѕРіСѓС‚ СЃРѕР·РґР°С‚РµР»СЊ Рё РёСЃРїРѕР»РЅРёС‚РµР»СЊ
 async function addSubtask(request: Request, env: Env, taskId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const task = await taskById(env, taskId, user.id);
-  if (!task || !canSeeTask(user, task) || !isTaskParty(user, task)) return json({ error: "Не найдено" }, 404);
-  if (isLocked(task)) return json({ error: "Выполненную задачу нельзя редактировать" }, 403);
+  if (!task || !canSeeTask(user, task) || !isTaskParty(user, task)) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (isLocked(task)) return json({ error: "Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ" }, 403);
   const body = await readJson(request);
   const title = str(body.title, TASK_SUBTASK_MAX);
-  if (!title) return json({ error: "Напишите пункт" }, 400);
+  if (!title) return json({ error: "РќР°РїРёС€РёС‚Рµ РїСѓРЅРєС‚" }, 400);
   const assigneeId = cleanAssignee(task, body.assignee_id);
-  if (assigneeId === "bad") return json({ error: "Исполнитель пункта — из тех, кто добавлен в задачу" }, 400);
+  if (assigneeId === "bad") return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РїСѓРЅРєС‚Р° вЂ” РёР· С‚РµС…, РєС‚Рѕ РґРѕР±Р°РІР»РµРЅ РІ Р·Р°РґР°С‡Сѓ" }, 400);
   await env.DB.prepare(
     "INSERT INTO task_subtasks (task_id, title, position, importance, assignee_id) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM task_subtasks WHERE task_id = ?), ?, ?)",
   )
@@ -3514,22 +3514,22 @@ async function subtaskParent(
   if (!sub) return null;
   const task = await taskById(env, sub.task_id, user.id);
   if (!task || !canSeeTask(user, task)) return null;
-  // Отметить пункт может и его исполнитель, даже если он не исполняет задачу
+  // РћС‚РјРµС‚РёС‚СЊ РїСѓРЅРєС‚ РјРѕР¶РµС‚ Рё РµРіРѕ РёСЃРїРѕР»РЅРёС‚РµР»СЊ, РґР°Р¶Рµ РµСЃР»Рё РѕРЅ РЅРµ РёСЃРїРѕР»РЅСЏРµС‚ Р·Р°РґР°С‡Сѓ
   if (!isTaskParty(user, task) && !(forDone && sub.assignee_id === user.id)) return null;
   return { taskId: sub.task_id, task, assigneeId: sub.assignee_id };
 }
 
 async function updateSubtask(request: Request, env: Env, subId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const onlyDone = body.done !== undefined && body.title === undefined && body.importance === undefined && body.assignee_id === undefined;
   const parent = await subtaskParent(env, user, subId, onlyDone);
-  if (!parent) return json({ error: "Не найдено" }, 404);
-  if (isLocked(parent.task)) return json({ error: "Выполненную задачу нельзя редактировать" }, 403);
+  if (!parent) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (isLocked(parent.task)) return json({ error: "Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ" }, 403);
   if (body.title !== undefined) {
     const title = str(body.title, TASK_SUBTASK_MAX);
-    if (!title) return json({ error: "Напишите пункт" }, 400);
+    if (!title) return json({ error: "РќР°РїРёС€РёС‚Рµ РїСѓРЅРєС‚" }, 400);
     const prev = await env.DB.prepare("SELECT title FROM task_subtasks WHERE id = ?").bind(subId).first<{ title: string }>();
     await env.DB.prepare("UPDATE task_subtasks SET title = ? WHERE id = ?").bind(title, subId).run();
     if (prev && prev.title !== title) {
@@ -3541,7 +3541,7 @@ async function updateSubtask(request: Request, env: Env, subId: number): Promise
   }
   if (body.assignee_id !== undefined) {
     const assigneeId = cleanAssignee(parent.task, body.assignee_id);
-    if (assigneeId === "bad") return json({ error: "Исполнитель пункта — из тех, кто добавлен в задачу" }, 400);
+    if (assigneeId === "bad") return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РїСѓРЅРєС‚Р° вЂ” РёР· С‚РµС…, РєС‚Рѕ РґРѕР±Р°РІР»РµРЅ РІ Р·Р°РґР°С‡Сѓ" }, 400);
     await env.DB.prepare("UPDATE task_subtasks SET assignee_id = ? WHERE id = ?").bind(assigneeId, subId).run();
     if (assigneeId && assigneeId !== parent.assigneeId && assigneeId !== user.id) await notifyUsers(env, [assigneeId]);
   }
@@ -3554,10 +3554,10 @@ async function updateSubtask(request: Request, env: Env, subId: number): Promise
 
 async function deleteSubtask(request: Request, env: Env, subId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const parent = await subtaskParent(env, user, subId);
-  if (!parent) return json({ error: "Не найдено" }, 404);
-  if (isLocked(parent.task)) return json({ error: "Выполненную задачу нельзя редактировать" }, 403);
+  if (!parent) return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
+  if (isLocked(parent.task)) return json({ error: "Р’С‹РїРѕР»РЅРµРЅРЅСѓСЋ Р·Р°РґР°С‡Сѓ РЅРµР»СЊР·СЏ СЂРµРґР°РєС‚РёСЂРѕРІР°С‚СЊ" }, 403);
   const prev = await env.DB.prepare("SELECT title FROM task_subtasks WHERE id = ?").bind(subId).first<{ title: string }>();
   await env.DB.prepare("DELETE FROM task_subtasks WHERE id = ?").bind(subId).run();
   await syncSubtaskStatus(env, parent.taskId);
@@ -3565,8 +3565,8 @@ async function deleteSubtask(request: Request, env: Env, subId: number): Promise
   return json({ task: await loadTaskOut(env, parent.taskId, user.id) });
 }
 
-// ---- Push-уведомления (Web Push с ключами VAPID). Текст сообщения в push не передаётся. ----
-const PUSH_MAX_SENDS = 45; // Workers разрешает ограниченное число подзапросов на один запрос
+// ---- Push-СѓРІРµРґРѕРјР»РµРЅРёСЏ (Web Push СЃ РєР»СЋС‡Р°РјРё VAPID). РўРµРєСЃС‚ СЃРѕРѕР±С‰РµРЅРёСЏ РІ push РЅРµ РїРµСЂРµРґР°С‘С‚СЃСЏ. ----
+const PUSH_MAX_SENDS = 45; // Workers СЂР°Р·СЂРµС€Р°РµС‚ РѕРіСЂР°РЅРёС‡РµРЅРЅРѕРµ С‡РёСЃР»Рѕ РїРѕРґР·Р°РїСЂРѕСЃРѕРІ РЅР° РѕРґРёРЅ Р·Р°РїСЂРѕСЃ
 
 function b64urlToBytes(s: string): Uint8Array {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));
@@ -3579,7 +3579,7 @@ function bytesToB64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Заголовок Authorization для push-сервиса браузера (JWT, подписанный ключом VAPID)
+// Р—Р°РіРѕР»РѕРІРѕРє Authorization РґР»СЏ push-СЃРµСЂРІРёСЃР° Р±СЂР°СѓР·РµСЂР° (JWT, РїРѕРґРїРёСЃР°РЅРЅС‹Р№ РєР»СЋС‡РѕРј VAPID)
 async function vapidAuthorization(env: Env, endpoint: string, origin: string): Promise<string | null> {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
   const pub = b64urlToBytes(env.VAPID_PUBLIC_KEY);
@@ -3608,7 +3608,7 @@ async function vapidAuthorization(env: Env, endpoint: string, origin: string): P
   return `vapid t=${head}.${body}.${bytesToB64url(sig)}, k=${env.VAPID_PUBLIC_KEY}`;
 }
 
-// ---------- Шифрование текста push (RFC 8291, aes128gcm) ----------
+// ---------- РЁРёС„СЂРѕРІР°РЅРёРµ С‚РµРєСЃС‚Р° push (RFC 8291, aes128gcm) ----------
 function b64uDecode(s: string): Uint8Array {
   const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
   const bin = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
@@ -3676,7 +3676,7 @@ async function sendPush(env: Env, sub: { id: number; endpoint: string; p256dh?: 
     console.error("Push send", e);
     return;
   }
-  // Подписка устарела (браузер её отозвал) — удаляем
+  // РџРѕРґРїРёСЃРєР° СѓСЃС‚Р°СЂРµР»Р° (Р±СЂР°СѓР·РµСЂ РµС‘ РѕС‚РѕР·РІР°Р») вЂ” СѓРґР°Р»СЏРµРј
   if (res.status === 404 || res.status === 410) {
     await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
     return;
@@ -3684,7 +3684,7 @@ async function sendPush(env: Env, sub: { id: number; endpoint: string; p256dh?: 
   if (!res.ok) console.error("Push send", res.status, await res.text());
 }
 
-// Уведомляем участников чата, кроме автора. Тех, кому чат недоступен, не трогаем.
+// РЈРІРµРґРѕРјР»СЏРµРј СѓС‡Р°СЃС‚РЅРёРєРѕРІ С‡Р°С‚Р°, РєСЂРѕРјРµ Р°РІС‚РѕСЂР°. РўРµС…, РєРѕРјСѓ С‡Р°С‚ РЅРµРґРѕСЃС‚СѓРїРµРЅ, РЅРµ С‚СЂРѕРіР°РµРј.
 async function notifyChatMembers(request: Request, env: Env, chat: ChatRow, authorId: number): Promise<void> {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
   const cols = "SELECT s.id, s.endpoint FROM push_subscriptions s JOIN users u ON u.id = s.user_id";
@@ -3705,21 +3705,21 @@ async function notifyChatMembers(request: Request, env: Env, chat: ChatRow, auth
   await Promise.allSettled(rows.map((r) => sendPush(env, r, origin)));
 }
 
-// Тестовое уведомление: отправляем на все подписки текущего пользователя
+// РўРµСЃС‚РѕРІРѕРµ СѓРІРµРґРѕРјР»РµРЅРёРµ: РѕС‚РїСЂР°РІР»СЏРµРј РЅР° РІСЃРµ РїРѕРґРїРёСЃРєРё С‚РµРєСѓС‰РµРіРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ
 async function pushTest(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
-    return json({ error: "Push-уведомления не настроены на сервере" }, 503);
+    return json({ error: "Push-СѓРІРµРґРѕРјР»РµРЅРёСЏ РЅРµ РЅР°СЃС‚СЂРѕРµРЅС‹ РЅР° СЃРµСЂРІРµСЂРµ" }, 503);
   }
   const subs = (
     await env.DB.prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? LIMIT 20")
       .bind(user.id)
       .all<{ id: number; endpoint: string }>()
   ).results;
-  if (subs.length === 0) return json({ error: "Нет подписки: включите уведомления в этом браузере" }, 400);
+  if (subs.length === 0) return json({ error: "РќРµС‚ РїРѕРґРїРёСЃРєРё: РІРєР»СЋС‡РёС‚Рµ СѓРІРµРґРѕРјР»РµРЅРёСЏ РІ СЌС‚РѕРј Р±СЂР°СѓР·РµСЂРµ" }, 400);
   const origin = new URL(request.url).origin;
-  for (const s of subs) await sendPush(env, s, origin, { title: "Белые Ночи", body: "Проверка уведомлений: всё работает" });
+  for (const s of subs) await sendPush(env, s, origin, { title: "Р‘РµР»С‹Рµ РќРѕС‡Рё", body: "РџСЂРѕРІРµСЂРєР° СѓРІРµРґРѕРјР»РµРЅРёР№: РІСЃС‘ СЂР°Р±РѕС‚Р°РµС‚" });
   return json({ ok: true, subscriptions: subs.length });
 }
 
@@ -3729,13 +3729,13 @@ async function pushKey(env: Env): Promise<Response> {
 
 async function savePushSubscription(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const endpoint = str(body.endpoint, 2000);
   const keys = (body.keys ?? {}) as Record<string, unknown>;
   const p256dh = str(keys.p256dh, 200);
   const auth = str(keys.auth, 200);
-  if (!endpoint.startsWith("https://") || !p256dh || !auth) return json({ error: "Неверная подписка" }, 400);
+  if (!endpoint.startsWith("https://") || !p256dh || !auth) return json({ error: "РќРµРІРµСЂРЅР°СЏ РїРѕРґРїРёСЃРєР°" }, 400);
   await env.DB.prepare(
     `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)
      ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
@@ -3747,7 +3747,7 @@ async function savePushSubscription(request: Request, env: Env): Promise<Respons
 
 async function removePushSubscription(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?")
     .bind(str(body.endpoint, 2000), user.id)
@@ -3755,35 +3755,35 @@ async function removePushSubscription(request: Request, env: Env): Promise<Respo
   return json({ ok: true });
 }
 
-// Настройки чата. В группе название и описание меняет тот, кому разрешено (создатель или все участники),
-// а права приглашения и редактирования задаёт только создатель. В общих чатах меняет комсостав.
+// РќР°СЃС‚СЂРѕР№РєРё С‡Р°С‚Р°. Р’ РіСЂСѓРїРїРµ РЅР°Р·РІР°РЅРёРµ Рё РѕРїРёСЃР°РЅРёРµ РјРµРЅСЏРµС‚ С‚РѕС‚, РєРѕРјСѓ СЂР°Р·СЂРµС€РµРЅРѕ (СЃРѕР·РґР°С‚РµР»СЊ РёР»Рё РІСЃРµ СѓС‡Р°СЃС‚РЅРёРєРё),
+// Р° РїСЂР°РІР° РїСЂРёРіР»Р°С€РµРЅРёСЏ Рё СЂРµРґР°РєС‚РёСЂРѕРІР°РЅРёСЏ Р·Р°РґР°С‘С‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ. Р’ РѕР±С‰РёС… С‡Р°С‚Р°С… РјРµРЅСЏРµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ.
 async function updateChatSettings(request: Request, env: Env, chatId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await env.DB.prepare(
     "SELECT id, kind, title, description, invite_mode, edit_mode, mention_mode, created_by FROM chats WHERE id = ?",
   )
     .bind(chatId)
     .first<{ id: number; kind: string; title: string; description: string | null; invite_mode: string; edit_mode: string; mention_mode: string; created_by: number | null }>();
-  if (!chat) return json({ error: "Чат не найден" }, 404);
-  if (chat.kind === "personal" || chat.kind === "favorites") return json({ error: "У этого чата нет настроек" }, 400);
+  if (!chat) return json({ error: "Р§Р°С‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (chat.kind === "personal" || chat.kind === "favorites") return json({ error: "РЈ СЌС‚РѕРіРѕ С‡Р°С‚Р° РЅРµС‚ РЅР°СЃС‚СЂРѕРµРє" }, 400);
 
   const isCreator = chat.created_by === user.id;
   if (chat.kind === "group") {
-    if (!(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "Нет доступа" }, 403);
-    if (!(isCreator || chat.edit_mode === "all")) return json({ error: "Менять информацию может только создатель" }, 403);
+    if (!(await canAccessChat(env, user, { id: chat.id, kind: chat.kind }))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+    if (!(isCreator || chat.edit_mode === "all")) return json({ error: "РњРµРЅСЏС‚СЊ РёРЅС„РѕСЂРјР°С†РёСЋ РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ" }, 403);
   } else if (!(await allowed(env, user, "chats_manage_general"))) {
-    return json({ error: "Менять настройки этого чата может только комсостав" }, 403);
+    return json({ error: "РњРµРЅСЏС‚СЊ РЅР°СЃС‚СЂРѕР№РєРё СЌС‚РѕРіРѕ С‡Р°С‚Р° РјРѕР¶РµС‚ С‚РѕР»СЊРєРѕ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
   }
 
   const body = await readJson(request);
-  // Название меняется в группе и в общих чатах (общий, комсостав)
+  // РќР°Р·РІР°РЅРёРµ РјРµРЅСЏРµС‚СЃСЏ РІ РіСЂСѓРїРїРµ Рё РІ РѕР±С‰РёС… С‡Р°С‚Р°С… (РѕР±С‰РёР№, РєРѕРјСЃРѕСЃС‚Р°РІ)
   const titleEditable = chat.kind === "group" || chat.kind === "general" || chat.kind === "committee";
   const title = titleEditable ? str(body.title, 60) || chat.title : chat.title;
-  // Права: в группе — только создатель, в общих чатах — комсостав (проверено выше)
+  // РџСЂР°РІР°: РІ РіСЂСѓРїРїРµ вЂ” С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ, РІ РѕР±С‰РёС… С‡Р°С‚Р°С… вЂ” РєРѕРјСЃРѕСЃС‚Р°РІ (РїСЂРѕРІРµСЂРµРЅРѕ РІС‹С€Рµ)
   const manager = chat.kind === "group" ? isCreator : true;
   const description = str(body.description, 500) || null;
-  // Права меняет только создатель группы
+  // РџСЂР°РІР° РјРµРЅСЏРµС‚ С‚РѕР»СЊРєРѕ СЃРѕР·РґР°С‚РµР»СЊ РіСЂСѓРїРїС‹
   const inviteMode = manager && body.invite_mode === "creator" ? "creator" : manager && body.invite_mode === "all" ? "all" : chat.invite_mode;
   const editMode = manager && body.edit_mode === "creator" ? "creator" : manager && body.edit_mode === "all" ? "all" : chat.edit_mode;
 
@@ -3795,16 +3795,16 @@ async function updateChatSettings(request: Request, env: Env, chatId: number): P
   return json({ ok: true });
 }
 
-// ---------- Галерея ----------
-// Альбомы и фотографии. Метаданные в D1, файлы — на Яндекс Диске через REST API,
-// а пока токен не задан — во встроенном хранилище (KV).
+// ---------- Р“Р°Р»РµСЂРµСЏ ----------
+// РђР»СЊР±РѕРјС‹ Рё С„РѕС‚РѕРіСЂР°С„РёРё. РњРµС‚Р°РґР°РЅРЅС‹Рµ РІ D1, С„Р°Р№Р»С‹ вЂ” РЅР° РЇРЅРґРµРєСЃ Р”РёСЃРєРµ С‡РµСЂРµР· REST API,
+// Р° РїРѕРєР° С‚РѕРєРµРЅ РЅРµ Р·Р°РґР°РЅ вЂ” РІРѕ РІСЃС‚СЂРѕРµРЅРЅРѕРј С…СЂР°РЅРёР»РёС‰Рµ (KV).
 
 const GALLERY_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const GALLERY_MAX_PHOTO = 20 * 1024 * 1024;
 const GALLERY_CAPTION_MAX = 500;
 
 const YANDEX_API = "https://cloud-api.yandex.net/v1/disk";
-const YANDEX_ROOT = "/Белые Ночи/Галерея";
+const YANDEX_ROOT = "/Р‘РµР»С‹Рµ РќРѕС‡Рё/Р“Р°Р»РµСЂРµСЏ";
 
 async function canCreateAlbum(env: Env, user: UserRow): Promise<boolean> {
   return allowed(env, user, "album_create");
@@ -3847,7 +3847,7 @@ interface PhotoRow {
   created_at: string;
 }
 
-// Яндекс Диск: OAuth-токен приложения, задаётся командой wrangler secret put YANDEX_TOKEN
+// РЇРЅРґРµРєСЃ Р”РёСЃРє: OAuth-С‚РѕРєРµРЅ РїСЂРёР»РѕР¶РµРЅРёСЏ, Р·Р°РґР°С‘С‚СЃСЏ РєРѕРјР°РЅРґРѕР№ wrangler secret put YANDEX_TOKEN
 function yandexReady(env: Env): boolean {
   return Boolean(env.YANDEX_TOKEN);
 }
@@ -3860,9 +3860,9 @@ function yandexDiskPath(path: string): string {
   return `disk:${path}`;
 }
 
-// Папку приложения создаём по частям: 409 значит, что она уже есть
+// РџР°РїРєСѓ РїСЂРёР»РѕР¶РµРЅРёСЏ СЃРѕР·РґР°С‘Рј РїРѕ С‡Р°СЃС‚СЏРј: 409 Р·РЅР°С‡РёС‚, С‡С‚Рѕ РѕРЅР° СѓР¶Рµ РµСЃС‚СЊ
 async function yandexEnsureFolder(env: Env): Promise<void> {
-  for (const path of ["/Белые Ночи", YANDEX_ROOT]) {
+  for (const path of ["/Р‘РµР»С‹Рµ РќРѕС‡Рё", YANDEX_ROOT]) {
     const res = await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}`, {
       method: "PUT",
       headers: yandexHeaders(env),
@@ -3871,7 +3871,7 @@ async function yandexEnsureFolder(env: Env): Promise<void> {
   }
 }
 
-// Загрузка: берём ссылку на загрузку и отправляем файл по ней
+// Р—Р°РіСЂСѓР·РєР°: Р±РµСЂС‘Рј СЃСЃС‹Р»РєСѓ РЅР° Р·Р°РіСЂСѓР·РєСѓ Рё РѕС‚РїСЂР°РІР»СЏРµРј С„Р°Р№Р» РїРѕ РЅРµР№
 async function yandexPut(env: Env, path: string, mime: string, bytes: ArrayBuffer): Promise<boolean> {
   await yandexEnsureFolder(env);
   const linkRes = await fetch(
@@ -3892,7 +3892,7 @@ async function yandexPut(env: Env, path: string, mime: string, bytes: ArrayBuffe
   return true;
 }
 
-// Ссылка на скачивание файла (живёт недолго)
+// РЎСЃС‹Р»РєР° РЅР° СЃРєР°С‡РёРІР°РЅРёРµ С„Р°Р№Р»Р° (Р¶РёРІС‘С‚ РЅРµРґРѕР»РіРѕ)
 async function yandexDownloadHref(env: Env, path: string): Promise<string | null> {
   const res = await fetch(`${YANDEX_API}/resources/download?path=${encodeURIComponent(yandexDiskPath(path))}`, {
     headers: yandexHeaders(env),
@@ -3913,14 +3913,14 @@ async function yandexDelete(env: Env, path: string): Promise<void> {
   if (!res.ok && res.status !== 404) console.error("Yandex delete", res.status, await res.text());
 }
 
-// Имя папки альбома: убираем символы, недопустимые в путях Яндекс Диска
+// РРјСЏ РїР°РїРєРё Р°Р»СЊР±РѕРјР°: СѓР±РёСЂР°РµРј СЃРёРјРІРѕР»С‹, РЅРµРґРѕРїСѓСЃС‚РёРјС‹Рµ РІ РїСѓС‚СЏС… РЇРЅРґРµРєСЃ Р”РёСЃРєР°
 function galleryFolderName(title: string): string {
   const cleaned = title
     .replace(/[\\/:*?"<>|]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
-  return cleaned || "Альбом";
+  return cleaned || "РђР»СЊР±РѕРј";
 }
 
 async function yandexFolderExists(env: Env, path: string): Promise<boolean> {
@@ -3951,7 +3951,7 @@ async function yandexMove(env: Env, from: string, to: string): Promise<boolean> 
   return true;
 }
 
-// Папка альбома на Диске: имя как у альбома, создаём при первом обращении
+// РџР°РїРєР° Р°Р»СЊР±РѕРјР° РЅР° Р”РёСЃРєРµ: РёРјСЏ РєР°Рє Сѓ Р°Р»СЊР±РѕРјР°, СЃРѕР·РґР°С‘Рј РїСЂРё РїРµСЂРІРѕРј РѕР±СЂР°С‰РµРЅРёРё
 async function albumFolder(env: Env, album: AlbumRow): Promise<string> {
   if (album.yandex_folder) return album.yandex_folder;
   if (!yandexReady(env)) return YANDEX_ROOT;
@@ -3964,7 +3964,7 @@ async function albumFolder(env: Env, album: AlbumRow): Promise<string> {
   return path;
 }
 
-// Удаление файла фото: Яндекс Диск (yd:) или встроенное хранилище (kv:)
+// РЈРґР°Р»РµРЅРёРµ С„Р°Р№Р»Р° С„РѕС‚Рѕ: РЇРЅРґРµРєСЃ Р”РёСЃРє (yd:) РёР»Рё РІСЃС‚СЂРѕРµРЅРЅРѕРµ С…СЂР°РЅРёР»РёС‰Рµ (kv:)
 async function removePhotoFile(env: Env, ref: string): Promise<void> {
   if (ref.startsWith("kv:")) {
     await env.FILES.delete(`gphoto:${ref.slice(3)}`);
@@ -3978,10 +3978,10 @@ function galleryStorage(env: Env): "yandex" | "kv" {
   return yandexReady(env) ? "yandex" : "kv";
 }
 
-// Список альбомов: видят все подтверждённые участники
+// РЎРїРёСЃРѕРє Р°Р»СЊР±РѕРјРѕРІ: РІРёРґСЏС‚ РІСЃРµ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹Рµ СѓС‡Р°СЃС‚РЅРёРєРё
 async function listAlbums(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const rows = (
     await env.DB.prepare(
       `SELECT a.id, a.title, a.description, a.cover_photo_id, a.upload_scope, a.created_by, a.created_at,
@@ -4019,11 +4019,11 @@ async function albumRow(env: Env, id: number): Promise<AlbumRow | null> {
 
 async function createAlbum(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
-  if (!(await canCreateAlbum(env, user))) return json({ error: "Создавать альбомы может комсостав и пресрук" }, 403);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
+  if (!(await canCreateAlbum(env, user))) return json({ error: "РЎРѕР·РґР°РІР°С‚СЊ Р°Р»СЊР±РѕРјС‹ РјРѕР¶РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 120);
-  if (!title) return json({ error: "Укажите название альбома" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ Р°Р»СЊР±РѕРјР°" }, 400);
   const description = str(body.description, 1000);
   const scope = body.upload_scope === "all" ? "all" : "managers";
   const res = await env.DB.prepare("INSERT INTO albums (title, description, upload_scope, created_by) VALUES (?, ?, ?, ?)")
@@ -4031,16 +4031,16 @@ async function createAlbum(request: Request, env: Env): Promise<Response> {
     .run();
   const id = Number(res.meta.last_row_id);
   const created = await albumRow(env, id);
-  // На Яндекс Диске сразу появляется папка с названием альбома
+  // РќР° РЇРЅРґРµРєСЃ Р”РёСЃРєРµ СЃСЂР°Р·Сѓ РїРѕСЏРІР»СЏРµС‚СЃСЏ РїР°РїРєР° СЃ РЅР°Р·РІР°РЅРёРµРј Р°Р»СЊР±РѕРјР°
   if (created) await albumFolder(env, created);
   return json({ album: await albumRow(env, id) }, 201);
 }
 
 async function getAlbum(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const album = await albumRow(env, id);
-  if (!album) return json({ error: "Альбом не найден" }, 404);
+  if (!album) return json({ error: "РђР»СЊР±РѕРј РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const photos = (
     await env.DB.prepare(
       `SELECT p.id, p.album_id, p.drive_file_id, p.mime, p.name, p.caption, p.added_by, p.created_at,
@@ -4073,15 +4073,15 @@ async function getAlbum(request: Request, env: Env, id: number): Promise<Respons
 
 async function updateAlbum(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const album = await albumRow(env, id);
-  if (!album) return json({ error: "Альбом не найден" }, 404);
+  if (!album) return json({ error: "РђР»СЊР±РѕРј РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   if (!((await canManageAlbum(env, user)) || album.created_by === user.id)) {
-    return json({ error: "Менять альбом может создатель, комсостав и пресрук" }, 403);
+    return json({ error: "РњРµРЅСЏС‚СЊ Р°Р»СЊР±РѕРј РјРѕР¶РµС‚ СЃРѕР·РґР°С‚РµР»СЊ, РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   }
   const body = await readJson(request);
   const title = body.title === undefined ? album.title : str(body.title, 120);
-  if (!title) return json({ error: "Укажите название альбома" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ Р°Р»СЊР±РѕРјР°" }, 400);
   const description = body.description === undefined ? album.description : str(body.description, 1000);
   const scope = body.upload_scope === undefined ? album.upload_scope : body.upload_scope === "all" ? "all" : "managers";
   await env.DB.prepare("UPDATE albums SET title = ?, description = ?, upload_scope = ? WHERE id = ?")
@@ -4102,11 +4102,11 @@ async function updateAlbum(request: Request, env: Env, id: number): Promise<Resp
 
 async function deleteAlbum(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const album = await albumRow(env, id);
-  if (!album) return json({ error: "Альбом не найден" }, 404);
+  if (!album) return json({ error: "РђР»СЊР±РѕРј РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   if (!((await canManageAlbum(env, user)) || album.created_by === user.id)) {
-    return json({ error: "Удалить альбом может создатель, комсостав и пресрук" }, 403);
+    return json({ error: "РЈРґР°Р»РёС‚СЊ Р°Р»СЊР±РѕРј РјРѕР¶РµС‚ СЃРѕР·РґР°С‚РµР»СЊ, РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   }
   const photos = (
     await env.DB.prepare("SELECT id, drive_file_id FROM album_photos WHERE album_id = ?")
@@ -4124,19 +4124,19 @@ async function deleteAlbum(request: Request, env: Env, id: number): Promise<Resp
 
 async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const album = await albumRow(env, albumId);
-  if (!album) return json({ error: "Альбом не найден" }, 404);
+  if (!album) return json({ error: "РђР»СЊР±РѕРј РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const uploadAny = await canUploadAnywhere(env, user);
   if (!(uploadAny || album.created_by === user.id || album.upload_scope === "all")) {
-    return json({ error: "В этот альбом фото добавляет комсостав и пресрук" }, 403);
+    return json({ error: "Р’ СЌС‚РѕС‚ Р°Р»СЊР±РѕРј С„РѕС‚Рѕ РґРѕР±Р°РІР»СЏРµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   }
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!GALLERY_TYPES.includes(type)) return json({ error: "Можно загружать только фото: jpg, png, webp, gif" }, 400);
+  if (!GALLERY_TYPES.includes(type)) return json({ error: "РњРѕР¶РЅРѕ Р·Р°РіСЂСѓР¶Р°С‚СЊ С‚РѕР»СЊРєРѕ С„РѕС‚Рѕ: jpg, png, webp, gif" }, 400);
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0) return json({ error: "Пустой файл" }, 400);
-  if (bytes.byteLength > GALLERY_MAX_PHOTO) return json({ error: "Фото больше 20 МБ" }, 413);
-  const name = decodeHeader(request.headers.get("x-file-name"), 200) || `Фото ${Date.now()}`;
+  if (bytes.byteLength === 0) return json({ error: "РџСѓСЃС‚РѕР№ С„Р°Р№Р»" }, 400);
+  if (bytes.byteLength > GALLERY_MAX_PHOTO) return json({ error: "Р¤РѕС‚Рѕ Р±РѕР»СЊС€Рµ 20 РњР‘" }, 413);
+  const name = decodeHeader(request.headers.get("x-file-name"), 200) || `Р¤РѕС‚Рѕ ${Date.now()}`;
   const caption = decodeHeader(request.headers.get("x-caption"), GALLERY_CAPTION_MAX);
   const key = randomToken(12);
   let storageRef: string;
@@ -4145,7 +4145,7 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
     const folder = await albumFolder(env, album);
     const path = `${folder}/${key}${ext}`;
     if (!(await yandexPut(env, path, type, bytes))) {
-      return json({ error: "Яндекс Диск не принял файл, попробуйте ещё раз" }, 502);
+      return json({ error: "РЇРЅРґРµРєСЃ Р”РёСЃРє РЅРµ РїСЂРёРЅСЏР» С„Р°Р№Р», РїРѕРїСЂРѕР±СѓР№С‚Рµ РµС‰С‘ СЂР°Р·" }, 502);
     }
     storageRef = `yd:${path}`;
   } else {
@@ -4165,17 +4165,17 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   return json({ photo: { id: photoId, caption } }, 201);
 }
 
-// Отдача фото: из встроенного хранилища или с Яндекс Диска через сервер
+// РћС‚РґР°С‡Р° С„РѕС‚Рѕ: РёР· РІСЃС‚СЂРѕРµРЅРЅРѕРіРѕ С…СЂР°РЅРёР»РёС‰Р° РёР»Рё СЃ РЇРЅРґРµРєСЃ Р”РёСЃРєР° С‡РµСЂРµР· СЃРµСЂРІРµСЂ
 async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT drive_file_id, mime, name FROM album_photos WHERE id = ?")
     .bind(id)
     .first<{ drive_file_id: string; mime: string; name: string }>();
-  if (!row) return json({ error: "Фото не найдено" }, 404);
+  if (!row) return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   if (row.drive_file_id.startsWith("kv:")) {
     const file = await env.FILES.getWithMetadata<{ contentType: string }>(`gphoto:${row.drive_file_id.slice(3)}`, "arrayBuffer");
-    if (!file.value) return json({ error: "Фото не найдено" }, 404);
+    if (!file.value) return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
     return new Response(file.value, {
       headers: {
         "content-type": file.metadata?.contentType ?? row.mime,
@@ -4187,11 +4187,11 @@ async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Re
   }
   if (row.drive_file_id.startsWith("yd:")) {
     const href = await yandexDownloadHref(env, row.drive_file_id.slice(3));
-    if (!href) return json({ error: "Не удалось получить фото с Яндекс Диска" }, 502);
+    if (!href) return json({ error: "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С„РѕС‚Рѕ СЃ РЇРЅРґРµРєСЃ Р”РёСЃРєР°" }, 502);
     const res = await fetch(href);
     if (!res.ok || !res.body) {
       console.error("Yandex GET", res.status, await res.text());
-      return json({ error: "Не удалось открыть фото" }, 502);
+      return json({ error: "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕС‚Рѕ" }, 502);
     }
     return new Response(res.body, {
       headers: {
@@ -4202,16 +4202,16 @@ async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Re
       },
     });
   }
-  return json({ error: "Фото недоступно" }, 404);
+  return json({ error: "Р¤РѕС‚Рѕ РЅРµРґРѕСЃС‚СѓРїРЅРѕ" }, 404);
 }
 
 async function updateAlbumPhoto(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT added_by FROM album_photos WHERE id = ?").bind(id).first<{ added_by: number }>();
-  if (!row) return json({ error: "Фото не найдено" }, 404);
+  if (!row) return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   if (!((await canDeleteOthers(env, user)) || row.added_by === user.id)) {
-    return json({ error: "Менять подпись может загрузивший, комсостав и пресрук" }, 403);
+    return json({ error: "РњРµРЅСЏС‚СЊ РїРѕРґРїРёСЃСЊ РјРѕР¶РµС‚ Р·Р°РіСЂСѓР·РёРІС€РёР№, РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   }
   const body = await readJson(request);
   const caption = str(body.caption, GALLERY_CAPTION_MAX);
@@ -4221,17 +4221,17 @@ async function updateAlbumPhoto(request: Request, env: Env, id: number): Promise
 
 async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT album_id, drive_file_id, added_by FROM album_photos WHERE id = ?")
     .bind(id)
     .first<{ album_id: number; drive_file_id: string; added_by: number }>();
-  if (!row) return json({ error: "Фото не найдено" }, 404);
+  if (!row) return json({ error: "Р¤РѕС‚Рѕ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   if (!((await canDeleteOthers(env, user)) || row.added_by === user.id)) {
-    return json({ error: "Удалить фото может загрузивший, комсостав и пресрук" }, 403);
+    return json({ error: "РЈРґР°Р»РёС‚СЊ С„РѕС‚Рѕ РјРѕР¶РµС‚ Р·Р°РіСЂСѓР·РёРІС€РёР№, РєРѕРјСЃРѕСЃС‚Р°РІ Рё РїСЂРµСЃСЂСѓРє" }, 403);
   }
   await removePhotoFile(env, row.drive_file_id);
   await env.DB.prepare("DELETE FROM album_photos WHERE id = ?").bind(id).run();
-  // Обложка была эта фотография — ставим следующую по порядку
+  // РћР±Р»РѕР¶РєР° Р±С‹Р»Р° СЌС‚Р° С„РѕС‚РѕРіСЂР°С„РёСЏ вЂ” СЃС‚Р°РІРёРј СЃР»РµРґСѓСЋС‰СѓСЋ РїРѕ РїРѕСЂСЏРґРєСѓ
   const album = await env.DB.prepare("SELECT cover_photo_id FROM albums WHERE id = ?").bind(row.album_id).first<{ cover_photo_id: number | null }>();
   if (album?.cover_photo_id === id) {
     const next = await env.DB.prepare("SELECT MIN(id) AS id FROM album_photos WHERE album_id = ?")
@@ -4242,9 +4242,9 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
   return json({ ok: true });
 }
 
-// ---------- Админ-панель ----------
-// Панель видит только аккаунт, указанный в ADMIN_USER_ID. Права ролей хранятся
-// в role_permissions (0/1) и проверяются на сервере; по умолчанию — как раньше.
+// ---------- РђРґРјРёРЅ-РїР°РЅРµР»СЊ ----------
+// РџР°РЅРµР»СЊ РІРёРґРёС‚ С‚РѕР»СЊРєРѕ Р°РєРєР°СѓРЅС‚, СѓРєР°Р·Р°РЅРЅС‹Р№ РІ ADMIN_USER_ID. РџСЂР°РІР° СЂРѕР»РµР№ С…СЂР°РЅСЏС‚СЃСЏ
+// РІ role_permissions (0/1) Рё РїСЂРѕРІРµСЂСЏСЋС‚СЃСЏ РЅР° СЃРµСЂРІРµСЂРµ; РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ вЂ” РєР°Рє СЂР°РЅСЊС€Рµ.
 
 type FeatureId =
   | "important_posts"
@@ -4273,82 +4273,82 @@ interface FeatureDef {
 const FEATURES: FeatureDef[] = [
   {
     id: "important_posts",
-    title: "Писать в «Важное»",
+    title: "РџРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "music_upload",
-    title: "Добавлять и удалять песни",
+    title: "Р”РѕР±Р°РІР»СЏС‚СЊ Рё СѓРґР°Р»СЏС‚СЊ РїРµСЃРЅРё",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_create",
-    title: "Создавать альбомы",
+    title: "РЎРѕР·РґР°РІР°С‚СЊ Р°Р»СЊР±РѕРјС‹",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_manage",
-    title: "Менять любые альбомы",
+    title: "РњРµРЅСЏС‚СЊ Р»СЋР±С‹Рµ Р°Р»СЊР±РѕРјС‹",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_upload_all",
-    title: "Добавлять фото в любой альбом",
+    title: "Р”РѕР±Р°РІР»СЏС‚СЊ С„РѕС‚Рѕ РІ Р»СЋР±РѕР№ Р°Р»СЊР±РѕРј",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_delete_others",
-    title: "Удалять чужие фото",
+    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ С„РѕС‚Рѕ",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "users_approve",
-    title: "Подтверждать заявки",
+    title: "РџРѕРґС‚РІРµСЂР¶РґР°С‚СЊ Р·Р°СЏРІРєРё",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "info_edit",
-    title: "Редактировать документы «Информации»",
+    title: "Р РµРґР°РєС‚РёСЂРѕРІР°С‚СЊ РґРѕРєСѓРјРµРЅС‚С‹ В«РРЅС„РѕСЂРјР°С†РёРёВ»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "important_grant",
-    title: "Выдавать право писать в «Важное»",
+    title: "Р’С‹РґР°РІР°С‚СЊ РїСЂР°РІРѕ РїРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "profile_private",
-    title: "Видеть закрытые данные профилей",
+    title: "Р’РёРґРµС‚СЊ Р·Р°РєСЂС‹С‚С‹Рµ РґР°РЅРЅС‹Рµ РїСЂРѕС„РёР»РµР№",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "feed_delete_others",
-    title: "Удалять чужие посты и комментарии",
+    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ РїРѕСЃС‚С‹ Рё РєРѕРјРјРµРЅС‚Р°СЂРёРё",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_delete_others",
-    title: "Удалять чужие сообщения в общих чатах",
+    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ СЃРѕРѕР±С‰РµРЅРёСЏ РІ РѕР±С‰РёС… С‡Р°С‚Р°С…",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_manage_general",
-    title: "Менять общие чаты: фото, название, закрепление",
+    title: "РњРµРЅСЏС‚СЊ РѕР±С‰РёРµ С‡Р°С‚С‹: С„РѕС‚Рѕ, РЅР°Р·РІР°РЅРёРµ, Р·Р°РєСЂРµРїР»РµРЅРёРµ",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_assign_all",
-    title: "Ставить задачи всему отряду",
+    title: "РЎС‚Р°РІРёС‚СЊ Р·Р°РґР°С‡Рё РІСЃРµРјСѓ РѕС‚СЂСЏРґСѓ",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_assign_others",
-    title: "Назначать задачи другим участникам",
+    title: "РќР°Р·РЅР°С‡Р°С‚СЊ Р·Р°РґР°С‡Рё РґСЂСѓРіРёРј СѓС‡Р°СЃС‚РЅРёРєР°Рј",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_confirm",
-    title: "Подтверждать выполнение задач",
+    title: "РџРѕРґС‚РІРµСЂР¶РґР°С‚СЊ РІС‹РїРѕР»РЅРµРЅРёРµ Р·Р°РґР°С‡",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
 ];
@@ -4357,7 +4357,7 @@ function isAdminUser(env: Env, user: UserRow): boolean {
   return Boolean(env.ADMIN_USER_ID) && String(user.id) === env.ADMIN_USER_ID;
 }
 
-// Право роли на функцию: админ может всё, дальше — переопределение из базы или значение по умолчанию
+// РџСЂР°РІРѕ СЂРѕР»Рё РЅР° С„СѓРЅРєС†РёСЋ: Р°РґРјРёРЅ РјРѕР¶РµС‚ РІСЃС‘, РґР°Р»СЊС€Рµ вЂ” РїРµСЂРµРѕРїСЂРµРґРµР»РµРЅРёРµ РёР· Р±Р°Р·С‹ РёР»Рё Р·РЅР°С‡РµРЅРёРµ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ
 async function allowed(env: Env, user: UserRow, feature: FeatureId): Promise<boolean> {
   if (isAdminUser(env, user)) return true;
   const row = await env.DB.prepare("SELECT allowed FROM role_permissions WHERE role = ? AND feature = ?")
@@ -4382,7 +4382,7 @@ async function adminUser(request: Request, env: Env): Promise<UserRow | null> {
 
 async function adminPanel(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const users = (
     await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id")
@@ -4458,53 +4458,53 @@ async function adminPanel(request: Request, env: Env): Promise<Response> {
 
 async function adminSetRole(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const role = typeof body.role === "string" ? (body.role as Role) : null;
-  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
+  if (!role || !ROLES.includes(role)) return json({ error: "РќРµРёР·РІРµСЃС‚РЅР°СЏ СЂРѕР»СЊ" }, 400);
   const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string; role: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, id).run();
-  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} → ${role}`);
+  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} в†’ ${role}`);
   return json({ ok: true });
 }
 
 async function adminSetStatus(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const status = body.status === "approved" ? "approved" : body.status === "rejected" ? "rejected" : null;
-  if (!status) return json({ error: "Неверный статус" }, 400);
-  if (id === me.id && status === "rejected") return json({ error: "Нельзя заблокировать самого себя" }, 400);
+  if (!status) return json({ error: "РќРµРІРµСЂРЅС‹Р№ СЃС‚Р°С‚СѓСЃ" }, 400);
+  if (id === me.id && status === "rejected") return json({ error: "РќРµР»СЊР·СЏ Р·Р°Р±Р»РѕРєРёСЂРѕРІР°С‚СЊ СЃР°РјРѕРіРѕ СЃРµР±СЏ" }, 400);
   const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await env.DB.prepare("UPDATE users SET status = ? WHERE id = ?").bind(status, id).run();
   await logAdmin(env, me.id, "status", `${target.full_name}: ${status}`);
   return json({ ok: true });
 }
 
-// Сброс пароля: новый пароль показываем один раз
+// РЎР±СЂРѕСЃ РїР°СЂРѕР»СЏ: РЅРѕРІС‹Р№ РїР°СЂРѕР»СЊ РїРѕРєР°Р·С‹РІР°РµРј РѕРґРёРЅ СЂР°Р·
 async function adminResetPassword(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const password = randomToken(9);
   const { hash, salt } = await hashPassword(password);
   await env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, id).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
-  await logAdmin(env, me.id, "password", `${target.full_name}: пароль сброшен`);
+  await logAdmin(env, me.id, "password", `${target.full_name}: РїР°СЂРѕР»СЊ СЃР±СЂРѕС€РµРЅ`);
   return json({ ok: true, password });
 }
 
 async function adminSetPermission(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const role = typeof body.role === "string" ? (body.role as Role) : null;
   const feature = typeof body.feature === "string" ? body.feature : "";
-  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
-  if (!FEATURES.some((f) => f.id === feature)) return json({ error: "Неизвестная функция" }, 400);
+  if (!role || !ROLES.includes(role)) return json({ error: "РќРµРёР·РІРµСЃС‚РЅР°СЏ СЂРѕР»СЊ" }, 400);
+  if (!FEATURES.some((f) => f.id === feature)) return json({ error: "РќРµРёР·РІРµСЃС‚РЅР°СЏ С„СѓРЅРєС†РёСЏ" }, 400);
   const allow = body.allowed === true || body.allowed === 1 ? 1 : 0;
   await env.DB.prepare(
     `INSERT INTO role_permissions (role, feature, allowed) VALUES (?, ?, ?)
@@ -4516,9 +4516,9 @@ async function adminSetPermission(request: Request, env: Env): Promise<Response>
   return json({ ok: true });
 }
 
-// ---------- Активность: заходы, устройства, время ----------
-// Время считаем по сигналу из открытой вкладки раз в минуту.
-// День — по времени Томска (UTC+7), неделя начинается с понедельника.
+// ---------- РђРєС‚РёРІРЅРѕСЃС‚СЊ: Р·Р°С…РѕРґС‹, СѓСЃС‚СЂРѕР№СЃС‚РІР°, РІСЂРµРјСЏ ----------
+// Р’СЂРµРјСЏ СЃС‡РёС‚Р°РµРј РїРѕ СЃРёРіРЅР°Р»Сѓ РёР· РѕС‚РєСЂС‹С‚РѕР№ РІРєР»Р°РґРєРё СЂР°Р· РІ РјРёРЅСѓС‚Сѓ.
+// Р”РµРЅСЊ вЂ” РїРѕ РІСЂРµРјРµРЅРё РўРѕРјСЃРєР° (UTC+7), РЅРµРґРµР»СЏ РЅР°С‡РёРЅР°РµС‚СЃСЏ СЃ РїРѕРЅРµРґРµР»СЊРЅРёРєР°.
 
 const ACTIVITY_PING_MAX = 120;
 
@@ -4528,29 +4528,29 @@ function tomskDay(offsetMs = 0): string {
 
 function activityWeekStart(): string {
   const now = new Date(Date.now() + 7 * 3600 * 1000);
-  const dow = now.getUTCDay(); // 0 — воскресенье
-  const shift = (dow + 6) % 7; // понедельник = 0
+  const dow = now.getUTCDay(); // 0 вЂ” РІРѕСЃРєСЂРµСЃРµРЅСЊРµ
+  const shift = (dow + 6) % 7; // РїРѕРЅРµРґРµР»СЊРЅРёРє = 0
   return new Date(now.getTime() - shift * 86400000).toISOString().slice(0, 10);
 }
 
 function deviceLabel(ua: string): string {
   const s = ua.toLowerCase();
-  let os = "другая";
+  let os = "РґСЂСѓРіР°СЏ";
   if (/iphone|ipod/.test(s)) os = "iOS";
   else if (/ipad/.test(s)) os = "iPadOS";
   else if (/android/.test(s)) os = "Android";
   else if (/windows/.test(s)) os = "Windows";
   else if (/mac os|macintosh/.test(s)) os = "macOS";
   else if (/linux/.test(s)) os = "Linux";
-  let type = "компьютер";
-  if (/ipad|tablet/.test(s) || (/android/.test(s) && !/mobile/.test(s))) type = "планшет";
-  else if (/iphone|ipod|android|mobile/.test(s)) type = "телефон";
-  return `${type} · ${os}`;
+  let type = "РєРѕРјРїСЊСЋС‚РµСЂ";
+  if (/ipad|tablet/.test(s) || (/android/.test(s) && !/mobile/.test(s))) type = "РїР»Р°РЅС€РµС‚";
+  else if (/iphone|ipod|android|mobile/.test(s)) type = "С‚РµР»РµС„РѕРЅ";
+  return `${type} В· ${os}`;
 }
 
 async function activityPing(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   let seconds = Number(body.seconds ?? 60);
   if (!Number.isFinite(seconds)) seconds = 60;
@@ -4617,7 +4617,7 @@ async function activityDaily(env: Env, days: number): Promise<{ date: string; us
   }));
 }
 
-// ---------- Настройки приложения ----------
+// ---------- РќР°СЃС‚СЂРѕР№РєРё РїСЂРёР»РѕР¶РµРЅРёСЏ ----------
 async function appSetting(env: Env, key: string, fallback = ""): Promise<string> {
   const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?").bind(key).first<{ value: string }>();
   return row?.value ?? fallback;
@@ -4625,7 +4625,7 @@ async function appSetting(env: Env, key: string, fallback = ""): Promise<string>
 
 async function adminSettings(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const count = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n ?? 0;
   const last = async (sql: string) => (await env.DB.prepare(sql).first<{ d: string | null }>())?.d ?? null;
 
@@ -4654,9 +4654,9 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
       if (res.ok) {
         const d = (await res.json()) as { used_space?: number; total_space?: number };
         yandex = { connected: true, used: d.used_space ?? 0, total: d.total_space ?? 0 };
-      } else yandex = { connected: true, error: `Диск ответил ${res.status}` };
+      } else yandex = { connected: true, error: `Р”РёСЃРє РѕС‚РІРµС‚РёР» ${res.status}` };
     } catch {
-      yandex = { connected: true, error: "Нет связи с Яндексом" };
+      yandex = { connected: true, error: "РќРµС‚ СЃРІСЏР·Рё СЃ РЇРЅРґРµРєСЃРѕРј" };
     }
   }
 
@@ -4680,7 +4680,7 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
     }
   }
 
-  // Если токена Cloudflare нет, показываем последний замер, сделанный локально
+  // Р•СЃР»Рё С‚РѕРєРµРЅР° Cloudflare РЅРµС‚, РїРѕРєР°Р·С‹РІР°РµРј РїРѕСЃР»РµРґРЅРёР№ Р·Р°РјРµСЂ, СЃРґРµР»Р°РЅРЅС‹Р№ Р»РѕРєР°Р»СЊРЅРѕ
   let d1Measure: { size: number; at: string } | null = null;
   const sizeRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'd1_size'").first<{ value: string }>();
   const atRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'd1_measured_at'").first<{ value: string }>();
@@ -4726,13 +4726,13 @@ async function adminSettings(request: Request, env: Env): Promise<Response> {
 
 async function adminSaveSettings(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   if (typeof body.app_version === "string" && /^\d+\.\d+/.test(body.app_version)) {
     await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .bind(body.app_version)
       .run();
-    await logAdmin(env, me.id, "settings", `Версия сайта: ${body.app_version}`);
+    await logAdmin(env, me.id, "settings", `Р’РµСЂСЃРёСЏ СЃР°Р№С‚Р°: ${body.app_version}`);
   }
   if (body.registration_open !== undefined) {
     const value = body.registration_open === true ? "1" : "0";
@@ -4741,27 +4741,27 @@ async function adminSaveSettings(request: Request, env: Env): Promise<Response> 
     )
       .bind(value)
       .run();
-    await logAdmin(env, me.id, "settings", `Регистрация: ${value === "1" ? "открыта" : "закрыта"}`);
+    await logAdmin(env, me.id, "settings", `Р РµРіРёСЃС‚СЂР°С†РёСЏ: ${value === "1" ? "РѕС‚РєСЂС‹С‚Р°" : "Р·Р°РєСЂС‹С‚Р°"}`);
   }
   return json({ ok: true });
 }
 
 async function adminCheckYandex(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
-  if (!yandexReady(env)) return json({ error: "Токен Яндекс Диска не задан" }, 400);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (!yandexReady(env)) return json({ error: "РўРѕРєРµРЅ РЇРЅРґРµРєСЃ Р”РёСЃРєР° РЅРµ Р·Р°РґР°РЅ" }, 400);
   const res = await fetch("https://cloud-api.yandex.net/v1/disk/", {
     headers: { authorization: `OAuth ${env.YANDEX_TOKEN ?? ""}` },
   });
-  if (!res.ok) return json({ error: `Диск ответил ${res.status}` }, 502);
+  if (!res.ok) return json({ error: `Р”РёСЃРє РѕС‚РІРµС‚РёР» ${res.status}` }, 502);
   const d = (await res.json()) as { used_space?: number; total_space?: number };
   return json({ ok: true, used: d.used_space ?? 0, total: d.total_space ?? 0 });
 }
 
-// Пересчёт занятого места в KV: перечитываем все ключи и запоминаем размеры
+// РџРµСЂРµСЃС‡С‘С‚ Р·Р°РЅСЏС‚РѕРіРѕ РјРµСЃС‚Р° РІ KV: РїРµСЂРµС‡РёС‚С‹РІР°РµРј РІСЃРµ РєР»СЋС‡Рё Рё Р·Р°РїРѕРјРёРЅР°РµРј СЂР°Р·РјРµСЂС‹
 async function adminRecalcStorage(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM storage_files").run();
   let cursor: string | undefined;
   let files = 0;
@@ -4793,13 +4793,13 @@ async function adminRecalcStorage(request: Request, env: Env): Promise<Response>
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
-  await logAdmin(env, me.id, "storage", `Пересчёт хранилища: ${files} файлов`);
+  await logAdmin(env, me.id, "storage", `РџРµСЂРµСЃС‡С‘С‚ С…СЂР°РЅРёР»РёС‰Р°: ${files} С„Р°Р№Р»РѕРІ`);
   return json({ ok: true, files, bytes: total });
 }
 
 async function adminLogins(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     `SELECT l.id, l.created_at, l.device, u.full_name AS name, u.role
        FROM login_events l JOIN users u ON u.id = l.user_id
@@ -4810,7 +4810,7 @@ async function adminLogins(request: Request, env: Env): Promise<Response> {
 
 async function adminErrors(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     `SELECT e.id, e.message, e.stack, e.url, e.created_at, u.full_name AS name
        FROM client_errors e LEFT JOIN users u ON u.id = e.user_id
@@ -4821,14 +4821,14 @@ async function adminErrors(request: Request, env: Env): Promise<Response> {
 
 async function adminClearErrors(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM client_errors").run();
   return json({ ok: true });
 }
 
 async function clientError(request: Request, env: Env): Promise<Response> {
   const body = await readJson(request);
-  const message = str(body.message, 1000) || "Ошибка";
+  const message = str(body.message, 1000) || "РћС€РёР±РєР°";
   const stack = str(body.stack, 4000) || null;
   const url = str(body.url, 1000) || null;
   const viewer = await currentUser(request, env);
@@ -4840,7 +4840,7 @@ async function clientError(request: Request, env: Env): Promise<Response> {
 
 async function adminExportUsers(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at, u.banned_until, u.ban_reason,
             (SELECT MAX(l.created_at) FROM login_events l WHERE l.user_id = u.id) AS last_login
@@ -4859,20 +4859,20 @@ async function adminExportUsers(request: Request, env: Env): Promise<Response> {
   }>();
 
   const roleTitles: Record<string, string> = {
-    candidate: "Кандидат",
-    fighter: "Боец",
-    master: "Мастер",
-    commissar: "Комиссар",
-    commander: "Командир",
-    press: "Пресрук",
-    ex_commander: "Экс-командир",
-    ex_commissar: "Экс-комиссар",
-    ex_master: "Экс-мастер",
+    candidate: "РљР°РЅРґРёРґР°С‚",
+    fighter: "Р‘РѕРµС†",
+    master: "РњР°СЃС‚РµСЂ",
+    commissar: "РљРѕРјРёСЃСЃР°СЂ",
+    commander: "РљРѕРјР°РЅРґРёСЂ",
+    press: "РџСЂРµСЃСЂСѓРє",
+    ex_commander: "Р­РєСЃ-РєРѕРјР°РЅРґРёСЂ",
+    ex_commissar: "Р­РєСЃ-РєРѕРјРёСЃСЃР°СЂ",
+    ex_master: "Р­РєСЃ-РјР°СЃС‚РµСЂ",
   };
   const statusTitles: Record<string, string> = {
-    approved: "Подтверждён",
-    pending: "Ждёт подтверждения",
-    rejected: "Заблокирован",
+    approved: "РџРѕРґС‚РІРµСЂР¶РґС‘РЅ",
+    pending: "Р–РґС‘С‚ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ",
+    rejected: "Р—Р°Р±Р»РѕРєРёСЂРѕРІР°РЅ",
   };
   const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
 
@@ -4880,7 +4880,7 @@ async function adminExportUsers(request: Request, env: Env): Promise<Response> {
     const text = String(v ?? "");
     return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const header = ["ID", "ФИО", "Почта", "Телефон", "Роль", "Статус", "Регистрация", "Последний вход", "Бан до", "Причина бана"];
+  const header = ["ID", "Р¤РРћ", "РџРѕС‡С‚Р°", "РўРµР»РµС„РѕРЅ", "Р РѕР»СЊ", "РЎС‚Р°С‚СѓСЃ", "Р РµРіРёСЃС‚СЂР°С†РёСЏ", "РџРѕСЃР»РµРґРЅРёР№ РІС…РѕРґ", "Р‘Р°РЅ РґРѕ", "РџСЂРёС‡РёРЅР° Р±Р°РЅР°"];
   const lines = [
     header.join(";"),
     ...rows.results.map((u) =>
@@ -4911,13 +4911,13 @@ async function adminExportUsers(request: Request, env: Env): Promise<Response> {
 
 async function adminCheckDb(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const started = Date.now();
   const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
   return json({ ok: true, users: row?.n ?? 0, ms: Date.now() - started });
 }
 
-// ---------- Подробная статистика ----------
+// ---------- РџРѕРґСЂРѕР±РЅР°СЏ СЃС‚Р°С‚РёСЃС‚РёРєР° ----------
 interface DayPoint {
   date: string;
   n: number;
@@ -4945,7 +4945,7 @@ async function dailySeries(env: Env, table: string, days: number): Promise<DayPo
 
 async function adminStats(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const count = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n ?? 0;
   const summary = {
     users: await count("SELECT COUNT(*) AS n FROM users"),
@@ -5018,7 +5018,7 @@ async function adminStats(request: Request, env: Env): Promise<Response> {
   });
 }
 
-// ---------- Модерация, инструменты администратора и комсостава ----------
+// ---------- РњРѕРґРµСЂР°С†РёСЏ, РёРЅСЃС‚СЂСѓРјРµРЅС‚С‹ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° Рё РєРѕРјСЃРѕСЃС‚Р°РІР° ----------
 
 async function moderator(request: Request, env: Env): Promise<UserRow | null> {
   const user = await approvedUser(request, env);
@@ -5027,10 +5027,10 @@ async function moderator(request: Request, env: Env): Promise<UserRow | null> {
   return (await allowed(env, user, "users_approve")) ? user : null;
 }
 
-// Посты для модерации
+// РџРѕСЃС‚С‹ РґР»СЏ РјРѕРґРµСЂР°С†РёРё
 async function adminPosts(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare(
     `SELECT p.id, p.body, p.section, p.hidden, p.created_at, u.full_name AS author_name
        FROM posts p JOIN users u ON u.id = p.author_id
@@ -5041,27 +5041,27 @@ async function adminPosts(request: Request, env: Env): Promise<Response> {
 
 async function adminHidePost(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const hidden = body.hidden === false ? 0 : 1;
   const res = await env.DB.prepare("UPDATE posts SET hidden = ? WHERE id = ?").bind(hidden, id).run();
-  if (!res.meta?.changes) return json({ error: "Пост не найден" }, 404);
-  await logAdmin(env, me.id, "posts", `Пост ${id}: ${hidden ? "скрыт" : "показан"}`);
+  if (!res.meta?.changes) return json({ error: "РџРѕСЃС‚ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  await logAdmin(env, me.id, "posts", `РџРѕСЃС‚ ${id}: ${hidden ? "СЃРєСЂС‹С‚" : "РїРѕРєР°Р·Р°РЅ"}`);
   return json({ ok: true });
 }
 
-// Войти как участник
+// Р’РѕР№С‚Рё РєР°Рє СѓС‡Р°СЃС‚РЅРёРє
 async function adminImpersonate(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
-  if (id === me.id) return json({ error: "Это ваш аккаунт" }, 400);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (id === me.id) return json({ error: "Р­С‚Рѕ РІР°С€ Р°РєРєР°СѓРЅС‚" }, 400);
   const target = await env.DB.prepare(
     "SELECT id, email, phone, full_name, role, status, created_at FROM users WHERE id = ?",
   )
     .bind(id)
     .first<UserRow & { created_at: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
-  if (target.status !== "approved") return json({ error: "Аккаунт не подтверждён" }, 400);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (target.status !== "approved") return json({ error: "РђРєРєР°СѓРЅС‚ РЅРµ РїРѕРґС‚РІРµСЂР¶РґС‘РЅ" }, 400);
   const token = randomToken();
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
@@ -5072,30 +5072,30 @@ async function adminImpersonate(request: Request, env: Env, id: number): Promise
   return json({ token, user: { ...publicUser(target), is_admin: false, permissions: await userPermissions(env, target) } });
 }
 
-// Шаблоны прав
+// РЁР°Р±Р»РѕРЅС‹ РїСЂР°РІ
 async function adminPresets(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare("SELECT id, name, data, created_at FROM permission_presets ORDER BY id DESC").all();
   return json({ presets: rows.results });
 }
 
 async function adminSavePreset(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const name = str((await readJson(request)).name, 100);
-  if (!name) return json({ error: "Укажите название шаблона" }, 400);
+  if (!name) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ С€Р°Р±Р»РѕРЅР°" }, 400);
   const rows = await env.DB.prepare("SELECT role, feature, allowed FROM role_permissions").all<{ role: string; feature: string; allowed: number }>();
   await env.DB.prepare("INSERT INTO permission_presets (name, data) VALUES (?, ?)").bind(name, JSON.stringify(rows.results)).run();
-  await logAdmin(env, me.id, "preset", `Сохранён шаблон ${name}`);
+  await logAdmin(env, me.id, "preset", `РЎРѕС…СЂР°РЅС‘РЅ С€Р°Р±Р»РѕРЅ ${name}`);
   return json({ ok: true });
 }
 
 async function adminApplyPreset(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const row = await env.DB.prepare("SELECT name, data FROM permission_presets WHERE id = ?").bind(id).first<{ name: string; data: string }>();
-  if (!row) return json({ error: "Шаблон не найден" }, 404);
+  if (!row) return json({ error: "РЁР°Р±Р»РѕРЅ РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   const list = JSON.parse(row.data) as { role: string; feature: string; allowed: number }[];
   await env.DB.batch(
     list.map((p) =>
@@ -5104,21 +5104,21 @@ async function adminApplyPreset(request: Request, env: Env, id: number): Promise
       ).bind(p.role, p.feature, p.allowed),
     ),
   );
-  await logAdmin(env, me.id, "preset", `Применён шаблон ${row.name}`);
+  await logAdmin(env, me.id, "preset", `РџСЂРёРјРµРЅС‘РЅ С€Р°Р±Р»РѕРЅ ${row.name}`);
   return json({ ok: true });
 }
 
 async function adminDeletePreset(request: Request, env: Env, id: number): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM permission_presets WHERE id = ?").bind(id).run();
   return json({ ok: true });
 }
 
-// Резервная копия: выгрузка основных таблиц и восстановление настроек
+// Р РµР·РµСЂРІРЅР°СЏ РєРѕРїРёСЏ: РІС‹РіСЂСѓР·РєР° РѕСЃРЅРѕРІРЅС‹С… С‚Р°Р±Р»РёС† Рё РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёРµ РЅР°СЃС‚СЂРѕРµРє
 async function adminBackup(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const all = async (sql: string) => (await env.DB.prepare(sql).all()).results;
   const data = {
     created_at: new Date().toISOString(),
@@ -5139,13 +5139,13 @@ async function adminBackup(request: Request, env: Env): Promise<Response> {
     settings: await all("SELECT key, value FROM app_settings"),
     permissions: await all("SELECT role, feature, allowed FROM role_permissions"),
   };
-  await logAdmin(env, me.id, "backup", "Выгружена резервная копия");
+  await logAdmin(env, me.id, "backup", "Р’С‹РіСЂСѓР¶РµРЅР° СЂРµР·РµСЂРІРЅР°СЏ РєРѕРїРёСЏ");
   return json(data);
 }
 
 async function adminRestore(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   let restored = 0;
   if (Array.isArray(body.settings)) {
@@ -5284,30 +5284,30 @@ async function adminRestore(request: Request, env: Env): Promise<Response> {
       restored++;
     }
   }
-  await logAdmin(env, me.id, "restore", `Восстановлено записей: ${restored}`);
+  await logAdmin(env, me.id, "restore", `Р’РѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРѕ Р·Р°РїРёСЃРµР№: ${restored}`);
   return json({ ok: true, restored });
 }
 
-// Переименование песни
+// РџРµСЂРµРёРјРµРЅРѕРІР°РЅРёРµ РїРµСЃРЅРё
 async function updateSong(request: Request, env: Env, id: string): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 200);
   const author = str(body.author, 200);
-  if (!title) return json({ error: "Укажите название" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ" }, 400);
   await env.DB.prepare("UPDATE songs SET title = ?, author = ? WHERE id = ?").bind(title, author, id).run();
   return json({ ok: true });
 }
 
-// Жалобы
+// Р–Р°Р»РѕР±С‹
 async function createReport(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const body = await readJson(request);
   const type = body.target_type === "comment" ? "comment" : body.target_type === "message" ? "message" : body.target_type === "photo" ? "photo" : "post";
   const targetId = Number(body.target_id);
-  if (!Number.isInteger(targetId) || targetId <= 0) return json({ error: "Неверная цель" }, 400);
+  if (!Number.isInteger(targetId) || targetId <= 0) return json({ error: "РќРµРІРµСЂРЅР°СЏ С†РµР»СЊ" }, 400);
   await env.DB.prepare("INSERT INTO reports (target_type, target_id, reporter_id, reason) VALUES (?, ?, ?, ?)")
     .bind(type, targetId, user.id, str(body.reason, 500))
     .run();
@@ -5316,7 +5316,7 @@ async function createReport(request: Request, env: Env): Promise<Response> {
 
 async function committeeReports(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
     await env.DB.prepare(
       `SELECT r.id, r.target_type, r.target_id, r.reason, r.status, r.created_at, u.full_name AS reporter
@@ -5330,16 +5330,16 @@ async function committeeReports(request: Request, env: Env): Promise<Response> {
     try {
       if (r.target_type === "post") {
         const t = await env.DB.prepare("SELECT p.body, u.full_name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
-        if (t) preview = `${t.full_name}: ${(t.body || "(без текста)").slice(0, 120)}`;
+        if (t) preview = `${t.full_name}: ${(t.body || "(Р±РµР· С‚РµРєСЃС‚Р°)").slice(0, 120)}`;
       } else if (r.target_type === "comment") {
         const t = await env.DB.prepare("SELECT c.body, u.full_name FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
         if (t) preview = `${t.full_name}: ${t.body.slice(0, 120)}`;
       } else if (r.target_type === "message") {
         const t = await env.DB.prepare("SELECT m.body, u.full_name FROM messages m JOIN users u ON u.id = m.author_id WHERE m.id = ?").bind(r.target_id).first<{ body: string; full_name: string }>();
-        if (t) preview = `${t.full_name}: ${(t.body || "(вложение)").slice(0, 120)}`;
+        if (t) preview = `${t.full_name}: ${(t.body || "(РІР»РѕР¶РµРЅРёРµ)").slice(0, 120)}`;
       } else if (r.target_type === "photo") {
         const t = await env.DB.prepare("SELECT ph.caption, a.title FROM album_photos ph JOIN albums a ON a.id = ph.album_id WHERE ph.id = ?").bind(r.target_id).first<{ caption: string; title: string }>();
-        if (t) preview = `${t.title}: ${(t.caption || "(без подписи)").slice(0, 120)}`;
+        if (t) preview = `${t.title}: ${(t.caption || "(Р±РµР· РїРѕРґРїРёСЃРё)").slice(0, 120)}`;
       }
     } catch {}
     out.push({ ...r, preview });
@@ -5366,7 +5366,7 @@ async function deleteModerated(env: Env, type: string, id: number): Promise<void
       try {
         await removePhotoFile(env, row.drive_file_id);
       } catch {
-        // файл мог быть уже удалён
+        // С„Р°Р№Р» РјРѕРі Р±С‹С‚СЊ СѓР¶Рµ СѓРґР°Р»С‘РЅ
       }
     }
   }
@@ -5374,27 +5374,27 @@ async function deleteModerated(env: Env, type: string, id: number): Promise<void
 
 async function resolveReport(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const action = body.action === "delete" ? "delete" : "dismiss";
   const row = await env.DB.prepare("SELECT target_type, target_id FROM reports WHERE id = ?")
     .bind(id)
     .first<{ target_type: string; target_id: number }>();
-  if (!row) return json({ error: "Жалоба не найдена" }, 404);
+  if (!row) return json({ error: "Р–Р°Р»РѕР±Р° РЅРµ РЅР°Р№РґРµРЅР°" }, 404);
   if (action === "delete") await deleteModerated(env, row.target_type, row.target_id);
   await env.DB.prepare("UPDATE reports SET status = 'resolved', resolved_by = ?, resolved_at = ? WHERE id = ?")
     .bind(me.id, new Date().toISOString(), id)
     .run();
-  await logAdmin(env, me.id, "report", `Жалоба ${id}: ${action === "delete" ? "удалено" : "отклонено"}`);
+  await logAdmin(env, me.id, "report", `Р–Р°Р»РѕР±Р° ${id}: ${action === "delete" ? "СѓРґР°Р»РµРЅРѕ" : "РѕС‚РєР»РѕРЅРµРЅРѕ"}`);
   return json({ ok: true });
 }
 
-// Бан на время
+// Р‘Р°РЅ РЅР° РІСЂРµРјСЏ
 async function committeeBan(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
-  if (id === Number(env.ADMIN_USER_ID)) return json({ error: "Администратора забанить нельзя" }, 403);
-  if (id === me.id) return json({ error: "Себя банить не нужно" }, 400);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
+  if (id === Number(env.ADMIN_USER_ID)) return json({ error: "РђРґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° Р·Р°Р±Р°РЅРёС‚СЊ РЅРµР»СЊР·СЏ" }, 403);
+  if (id === me.id) return json({ error: "РЎРµР±СЏ Р±Р°РЅРёС‚СЊ РЅРµ РЅСѓР¶РЅРѕ" }, 400);
   const body = await readJson(request);
   const hours = Math.min(24 * 30, Math.max(1, Number(body.hours) || 24));
   const reason = str(body.reason, 300);
@@ -5402,28 +5402,28 @@ async function committeeBan(request: Request, env: Env, id: number): Promise<Res
   const res = await env.DB.prepare("UPDATE users SET banned_until = ?, ban_reason = ? WHERE id = ?")
     .bind(until, reason, id)
     .run();
-  if (!res.meta?.changes) return json({ error: "Участник не найден" }, 404);
+  if (!res.meta?.changes) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
-  await logAdmin(env, me.id, "ban", `id ${id} до ${until} (${reason})`);
+  await logAdmin(env, me.id, "ban", `id ${id} РґРѕ ${until} (${reason})`);
   return json({ ok: true, until });
 }
 
 async function committeeUnban(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("UPDATE users SET banned_until = NULL, ban_reason = NULL WHERE id = ?").bind(id).run();
-  await logAdmin(env, me.id, "ban", `id ${id}: бан снят`);
+  await logAdmin(env, me.id, "ban", `id ${id}: Р±Р°РЅ СЃРЅСЏС‚`);
   return json({ ok: true });
 }
 
-// Рассылка и шаблоны
+// Р Р°СЃСЃС‹Р»РєР° Рё С€Р°Р±Р»РѕРЅС‹
 async function committeeBroadcast(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 200);
   const message = str(body.body, 1000);
-  if (!title || !message) return json({ error: "Заполните заголовок и текст" }, 400);
+  if (!title || !message) return json({ error: "Р—Р°РїРѕР»РЅРёС‚Рµ Р·Р°РіРѕР»РѕРІРѕРє Рё С‚РµРєСЃС‚" }, 400);
   const audience = body.audience === "committee" ? "committee" : ROLES.includes(body.audience as Role) ? (body.audience as string) : "all";
   const ids = (
     await env.DB.prepare(
@@ -5446,7 +5446,7 @@ async function committeeBroadcast(request: Request, env: Env): Promise<Response>
 
 async function latestBroadcast(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare(
     `SELECT id, audience, title, body, created_at FROM broadcasts
       WHERE audience = 'all' OR audience = ? OR (? = 'committee' AND audience = 'committee')
@@ -5459,14 +5459,14 @@ async function latestBroadcast(request: Request, env: Env): Promise<Response> {
 
 async function committeeTemplates(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const row = await env.DB.prepare("SELECT title, body FROM notification_templates WHERE key = 'broadcast'").first();
   return json({ template: row ?? { title: "", body: "" } });
 }
 
 async function saveTemplate(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 200);
   const message = str(body.body, 1000);
@@ -5478,7 +5478,7 @@ async function saveTemplate(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
-// ---------- Режим тестирования: флаги, тестировщики, версии ----------
+// ---------- Р РµР¶РёРј С‚РµСЃС‚РёСЂРѕРІР°РЅРёСЏ: С„Р»Р°РіРё, С‚РµСЃС‚РёСЂРѕРІС‰РёРєРё, РІРµСЂСЃРёРё ----------
 
 type FlagState = "off" | "testing" | "published";
 
@@ -5487,7 +5487,7 @@ interface ReleaseNote {
   audience: string;
 }
 
-// Какие функции доступны участнику: опубликованные — всем, тестовые — только тестировщикам
+// РљР°РєРёРµ С„СѓРЅРєС†РёРё РґРѕСЃС‚СѓРїРЅС‹ СѓС‡Р°СЃС‚РЅРёРєСѓ: РѕРїСѓР±Р»РёРєРѕРІР°РЅРЅС‹Рµ вЂ” РІСЃРµРј, С‚РµСЃС‚РѕРІС‹Рµ вЂ” С‚РѕР»СЊРєРѕ С‚РµСЃС‚РёСЂРѕРІС‰РёРєР°Рј
 async function viewerFlags(env: Env, user: UserRow): Promise<Record<string, string>> {
   const rows = (await env.DB.prepare("SELECT id, state FROM feature_flags").all<{ id: string; state: FlagState }>()).results;
   const out: Record<string, string> = {};
@@ -5529,7 +5529,7 @@ async function nextVersion(env: Env): Promise<string> {
 
 async function adminFlags(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const flags = (await env.DB.prepare("SELECT id, title, state, created_at FROM feature_flags ORDER BY created_at, id").all()).results;
   const testers = (await env.DB.prepare("SELECT flag_id, user_id FROM flag_testers").all<{ flag_id: string; user_id: number }>()).results;
   return json({ flags, testers, version: await currentVersion(env) });
@@ -5537,35 +5537,35 @@ async function adminFlags(request: Request, env: Env): Promise<Response> {
 
 async function adminCreateFlag(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const id = str(body.id, 60).replace(/[^a-z0-9_]/gi, "_").toLowerCase();
   const title = str(body.title, 120);
-  if (!id || !title) return json({ error: "Укажите код и название" }, 400);
+  if (!id || !title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РєРѕРґ Рё РЅР°Р·РІР°РЅРёРµ" }, 400);
   const exists = await env.DB.prepare("SELECT 1 AS ok FROM feature_flags WHERE id = ?").bind(id).first();
-  if (exists) return json({ error: "Такой код уже есть" }, 409);
+  if (exists) return json({ error: "РўР°РєРѕР№ РєРѕРґ СѓР¶Рµ РµСЃС‚СЊ" }, 409);
   await env.DB.prepare("INSERT INTO feature_flags (id, title, state) VALUES (?, ?, 'off')").bind(id, title).run();
-  await logAdmin(env, me.id, "flag", `Создан флаг ${id}`);
+  await logAdmin(env, me.id, "flag", `РЎРѕР·РґР°РЅ С„Р»Р°Рі ${id}`);
   return json({ ok: true });
 }
 
 async function adminSetFlag(request: Request, env: Env, id: string): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const state = (await readJson(request)).state as FlagState;
-  if (!["off", "testing", "published"].includes(state)) return json({ error: "Неверное состояние" }, 400);
+  if (!["off", "testing", "published"].includes(state)) return json({ error: "РќРµРІРµСЂРЅРѕРµ СЃРѕСЃС‚РѕСЏРЅРёРµ" }, 400);
   const res = await env.DB.prepare("UPDATE feature_flags SET state = ? WHERE id = ?").bind(state, id).run();
-  if (!res.meta?.changes) return json({ error: "Флаг не найден" }, 404);
+  if (!res.meta?.changes) return json({ error: "Р¤Р»Р°Рі РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   await logAdmin(env, me.id, "flag", `${id}: ${state}`);
   return json({ ok: true });
 }
 
 async function adminSetTester(request: Request, env: Env, id: string): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const userId = Number(body.user_id);
-  if (!Number.isInteger(userId) || userId <= 0) return json({ error: "Неверный участник" }, 400);
+  if (!Number.isInteger(userId) || userId <= 0) return json({ error: "РќРµРІРµСЂРЅС‹Р№ СѓС‡Р°СЃС‚РЅРёРє" }, 400);
   if (body.enabled === false) {
     await env.DB.prepare("DELETE FROM flag_testers WHERE flag_id = ? AND user_id = ?").bind(id, userId).run();
   } else {
@@ -5576,13 +5576,13 @@ async function adminSetTester(request: Request, env: Env, id: string): Promise<R
 
 async function adminPublishRelease(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 200);
   const notes = Array.isArray(body.notes) ? (body.notes as ReleaseNote[]).map((n) => ({ text: str(n.text, 300), audience: str(n.audience, 40) || "all" })).filter((n) => n.text) : [];
   const flagIds = Array.isArray(body.flag_ids) ? (body.flag_ids as string[]).filter((x) => typeof x === "string") : [];
-  if (!title) return json({ error: "Укажите заголовок версии" }, 400);
-  if (notes.length === 0) return json({ error: "Добавьте хотя бы один пункт «Что нового»" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ Р·Р°РіРѕР»РѕРІРѕРє РІРµСЂСЃРёРё" }, 400);
+  if (notes.length === 0) return json({ error: "Р”РѕР±Р°РІСЊС‚Рµ С…РѕС‚СЏ Р±С‹ РѕРґРёРЅ РїСѓРЅРєС‚ В«Р§С‚Рѕ РЅРѕРІРѕРіРѕВ»" }, 400);
   const version = str(body.version, 20) || (await nextVersion(env));
   for (const flagId of flagIds) {
     await env.DB.prepare("UPDATE feature_flags SET state = 'published' WHERE id = ?").bind(flagId).run();
@@ -5599,14 +5599,14 @@ async function adminPublishRelease(request: Request, env: Env): Promise<Response
 
 async function adminReleases(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = await env.DB.prepare("SELECT id, version, title, notes, flags, created_at FROM releases ORDER BY id DESC LIMIT 100").all();
   return json({ releases: rows.results });
 }
 
 async function latestRelease(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const row = await env.DB.prepare("SELECT id, version, title, notes, created_at FROM releases ORDER BY id DESC LIMIT 1").first<{
     id: number;
     version: string;
@@ -5634,18 +5634,18 @@ async function latestRelease(request: Request, env: Env): Promise<Response> {
 
 async function markReleaseSeen(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   await env.DB.prepare("INSERT OR IGNORE INTO release_seen (user_id, release_id) VALUES (?, ?)").bind(user.id, id).run();
   return json({ ok: true });
 }
 
 async function myFlags(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   return json({ flags: await viewerFlags(env, user) });
 }
 
-// ---------- Статистика отряда: события и баллы ----------
+// ---------- РЎС‚Р°С‚РёСЃС‚РёРєР° РѕС‚СЂСЏРґР°: СЃРѕР±С‹С‚РёСЏ Рё Р±Р°Р»Р»С‹ ----------
 
 interface RatingWeights {
   present: number;
@@ -5672,7 +5672,7 @@ const DEFAULT_WEIGHTS: RatingWeights = {
 function ratingScore(entry: { attendance: string; activity: number; help: number; rules: number; communication: number }, w: RatingWeights): number {
   const att = entry.attendance === "late" ? w.late : entry.attendance === "excused" ? w.excused : entry.attendance === "absent" ? w.absent : w.present;
   const score = att + entry.activity * w.activity + entry.help * w.help + entry.rules * w.rules + entry.communication * w.communication;
-  // Максимум за одно событие — 10 баллов, отрицательные значения разрешены
+  // РњР°РєСЃРёРјСѓРј Р·Р° РѕРґРЅРѕ СЃРѕР±С‹С‚РёРµ вЂ” 10 Р±Р°Р»Р»РѕРІ, РѕС‚СЂРёС†Р°С‚РµР»СЊРЅС‹Рµ Р·РЅР°С‡РµРЅРёСЏ СЂР°Р·СЂРµС€РµРЅС‹
   return Math.min(10, Math.round(score * 10) / 10);
 }
 
@@ -5697,7 +5697,7 @@ function ratingRange(mode: string, year: number, month: number, quarter: number)
 
 async function getRating(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const url = new URL(request.url);
   const mode = url.searchParams.get("mode") === "quarter" ? "quarter" : url.searchParams.get("mode") === "year" ? "year" : "month";
   const year = Number(url.searchParams.get("year")) || new Date().getFullYear();
@@ -5794,7 +5794,7 @@ async function getRating(request: Request, env: Env): Promise<Response> {
 
 async function getRatingUser(request: Request, env: Env, userId: number): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
+  if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const url = new URL(request.url);
   const mode = url.searchParams.get("mode") === "quarter" ? "quarter" : url.searchParams.get("mode") === "year" ? "year" : "month";
   const year = Number(url.searchParams.get("year")) || new Date().getFullYear();
@@ -5806,7 +5806,7 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
   const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ? AND status = 'approved'")
     .bind(userId)
     .first<{ id: number; full_name: string; role: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
 
   const rows = (
     await env.DB.prepare(
@@ -5885,9 +5885,9 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
 
 async function getRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const event = await env.DB.prepare("SELECT id, date, title FROM rating_events WHERE id = ?").bind(id).first();
-  if (!event) return json({ error: "Событие не найдено" }, 404);
+  if (!event) return json({ error: "РЎРѕР±С‹С‚РёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   const entries = (
     await env.DB.prepare(
       "SELECT user_id, attendance, activity, help, rules, communication FROM rating_entries WHERE event_id = ?",
@@ -5900,14 +5900,14 @@ async function getRatingEvent(request: Request, env: Env, id: number): Promise<R
 
 async function updateRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const date = str(body.date, 10);
   const title = str(body.title, 200);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Укажите дату" }, 400);
-  if (!title) return json({ error: "Укажите название события" }, 400);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "РЈРєР°Р¶РёС‚Рµ РґР°С‚Сѓ" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ СЃРѕР±С‹С‚РёСЏ" }, 400);
   const exists = await env.DB.prepare("SELECT 1 AS ok FROM rating_events WHERE id = ?").bind(id).first();
-  if (!exists) return json({ error: "Событие не найдено" }, 404);
+  if (!exists) return json({ error: "РЎРѕР±С‹С‚РёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
   await env.DB.prepare("UPDATE rating_events SET date = ?, title = ? WHERE id = ?").bind(date, title, id).run();
   await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
   const entries = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
@@ -5924,13 +5924,13 @@ async function updateRatingEvent(request: Request, env: Env, id: number): Promis
       .bind(id, userId, attendance, num(entry.activity), num(entry.help), num(entry.rules), num(entry.communication))
       .run();
   }
-  await logAdmin(env, me.id, "rating", `Изменено событие ${id}: ${date} ${title}`);
+  await logAdmin(env, me.id, "rating", `РР·РјРµРЅРµРЅРѕ СЃРѕР±С‹С‚РёРµ ${id}: ${date} ${title}`);
   return json({ ok: true, id });
 }
 
 async function listRatingEvents(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
     await env.DB.prepare(
       `SELECT ev.id, ev.date, ev.title, COUNT(e.id) AS entries
@@ -5943,14 +5943,14 @@ async function listRatingEvents(request: Request, env: Env): Promise<Response> {
 
 async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const date = str(body.date, 10);
   const title = str(body.title, 200);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Укажите дату" }, 400);
-  if (!title) return json({ error: "Укажите название события" }, 400);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "РЈРєР°Р¶РёС‚Рµ РґР°С‚Сѓ" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РІР°РЅРёРµ СЃРѕР±С‹С‚РёСЏ" }, 400);
   const entries = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
-  if (entries.length === 0) return json({ error: "Отметьте хотя бы одного участника" }, 400);
+  if (entries.length === 0) return json({ error: "РћС‚РјРµС‚СЊС‚Рµ С…РѕС‚СЏ Р±С‹ РѕРґРЅРѕРіРѕ СѓС‡Р°СЃС‚РЅРёРєР°" }, 400);
   const res = await env.DB.prepare("INSERT INTO rating_events (date, title, created_by) VALUES (?, ?, ?)")
     .bind(date, title, me.id)
     .run();
@@ -5974,17 +5974,17 @@ async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
 
 async function deleteRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM rating_events WHERE id = ?").bind(id).run();
-  await logAdmin(env, me.id, "rating", `Удалено событие ${id}`);
+  await logAdmin(env, me.id, "rating", `РЈРґР°Р»РµРЅРѕ СЃРѕР±С‹С‚РёРµ ${id}`);
   return json({ ok: true });
 }
 
-// ---------- Казна отряда ----------
+// ---------- РљР°Р·РЅР° РѕС‚СЂСЏРґР° ----------
 async function listTreasury(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
     await env.DB.prepare(
       `SELECT t.id, t.date, t.type, t.amount, t.title, t.comment, t.created_at, u.full_name AS author
@@ -6002,7 +6002,7 @@ async function listTreasury(request: Request, env: Env): Promise<Response> {
     else if (row.type === "debt") debt += row.amount;
     else if (row.type === "paid") {
       paid += row.amount;
-      // Отданные долги считаются расходом
+      // РћС‚РґР°РЅРЅС‹Рµ РґРѕР»РіРё СЃС‡РёС‚Р°СЋС‚СЃСЏ СЂР°СЃС…РѕРґРѕРј
       expense += row.amount;
     }
   }
@@ -6011,15 +6011,15 @@ async function listTreasury(request: Request, env: Env): Promise<Response> {
 
 async function addTreasury(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const type = ["expense", "debt", "paid"].includes(String(body.type)) ? String(body.type) : "income";
   const amount = Math.round(Number(body.amount) * 100) / 100;
   const title = str(body.title, 200);
   const comment = str(body.comment, 500);
   const date = str(body.date, 10) || new Date().toISOString().slice(0, 10);
-  if (!Number.isFinite(amount) || amount <= 0) return json({ error: "Укажите сумму больше нуля" }, 400);
-  if (!title) return json({ error: "Укажите назначение" }, 400);
+  if (!Number.isFinite(amount) || amount <= 0) return json({ error: "РЈРєР°Р¶РёС‚Рµ СЃСѓРјРјСѓ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" }, 400);
+  if (!title) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅР°Р·РЅР°С‡РµРЅРёРµ" }, 400);
   await env.DB.prepare(
     "INSERT INTO treasury_ops (date, type, amount, title, comment, created_by) VALUES (?, ?, ?, ?, ?, ?)",
   )
@@ -6031,9 +6031,9 @@ async function addTreasury(request: Request, env: Env): Promise<Response> {
 
 async function deleteTreasury(request: Request, env: Env, id: number): Promise<Response> {
   const me = await moderator(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM treasury_ops WHERE id = ?").bind(id).run();
-  await logAdmin(env, me.id, "treasury", `Удалена операция ${id}`);
+  await logAdmin(env, me.id, "treasury", `РЈРґР°Р»РµРЅР° РѕРїРµСЂР°С†РёСЏ ${id}`);
   return json({ ok: true });
 }
 
@@ -6041,10 +6041,9 @@ async function publicVersion(env: Env): Promise<Response> {
   return json({ version: await appSetting(env, "app_version", "0.7") });
 }
 
-async function publicHealth
 
-// ---------- Участники и роли (комсостав) ----------
-// Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
+// ---------- РЈС‡Р°СЃС‚РЅРёРєРё Рё СЂРѕР»Рё (РєРѕРјСЃРѕСЃС‚Р°РІ) ----------
+// РўРѕС‚ Р¶Рµ СЃРїРёСЃРѕРє, С‡С‚Рѕ РІ Р°РґРјРёРЅ-РїР°РЅРµР»Рё: РґРѕСЃС‚СѓРїРµРЅ РєРѕРјСЃРѕСЃС‚Р°РІСѓ СЃ РїСЂР°РІРѕРј В«РџРѕРґС‚РІРµСЂР¶РґР°С‚СЊ Р·Р°СЏРІРєРёВ».
 
 async function committeeActor(request: Request, env: Env): Promise<UserRow | null> {
   const user = await approvedUser(request, env);
@@ -6055,14 +6054,14 @@ async function committeeActor(request: Request, env: Env): Promise<UserRow | nul
 
 async function committeeBadge(request: Request, env: Env): Promise<Response> {
   const me = await committeeActor(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'pending'").first<{ n: number }>();
   return json({ pending: row?.n ?? 0 });
 }
 
 async function committeeUsers(request: Request, env: Env): Promise<Response> {
   const me = await committeeActor(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
     await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at, banned_until, ban_reason FROM users ORDER BY id").all<UserRow>()
   ).results;
@@ -6085,37 +6084,37 @@ async function committeeUsers(request: Request, env: Env): Promise<Response> {
 
 async function committeeSetRole(request: Request, env: Env, id: number): Promise<Response> {
   const me = await committeeActor(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const role = typeof body.role === "string" ? (body.role as Role) : null;
-  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
+  if (!role || !ROLES.includes(role)) return json({ error: "РќРµРёР·РІРµСЃС‚РЅР°СЏ СЂРѕР»СЊ" }, 400);
   const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ?")
     .bind(id)
     .first<{ id: number; full_name: string; role: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
-  if (target.id === me.id) return json({ error: "Свою роль менять нельзя" }, 403);
-  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "Аккаунт администратора менять нельзя" }, 403);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (target.id === me.id) return json({ error: "РЎРІРѕСЋ СЂРѕР»СЊ РјРµРЅСЏС‚СЊ РЅРµР»СЊР·СЏ" }, 403);
+  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "РђРєРєР°СѓРЅС‚ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° РјРµРЅСЏС‚СЊ РЅРµР»СЊР·СЏ" }, 403);
   const seniorAllowed = isAdminUser(env, me) || me.role === "commander" || me.role === "commissar";
   if (SENIOR_ROLES.includes(role) && !seniorAllowed) {
-    return json({ error: "Назначать эту роль могут только командир или комиссар" }, 403);
+    return json({ error: "РќР°Р·РЅР°С‡Р°С‚СЊ СЌС‚Сѓ СЂРѕР»СЊ РјРѕРіСѓС‚ С‚РѕР»СЊРєРѕ РєРѕРјР°РЅРґРёСЂ РёР»Рё РєРѕРјРёСЃСЃР°СЂ" }, 403);
   }
   await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, id).run();
-  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} → ${role}`);
+  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} в†’ ${role}`);
   return json({ ok: true });
 }
 
 async function committeeSetStatus(request: Request, env: Env, id: number): Promise<Response> {
   const me = await committeeActor(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const status = body.status === "approved" ? "approved" : body.status === "rejected" ? "rejected" : null;
-  if (!status) return json({ error: "Неверный статус" }, 400);
+  if (!status) return json({ error: "РќРµРІРµСЂРЅС‹Р№ СЃС‚Р°С‚СѓСЃ" }, 400);
   const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?")
     .bind(id)
     .first<{ id: number; full_name: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
-  if (target.id === me.id) return json({ error: "Нельзя заблокировать самого себя" }, 400);
-  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "Аккаунт администратора менять нельзя" }, 403);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
+  if (target.id === me.id) return json({ error: "РќРµР»СЊР·СЏ Р·Р°Р±Р»РѕРєРёСЂРѕРІР°С‚СЊ СЃР°РјРѕРіРѕ СЃРµР±СЏ" }, 400);
+  if (target.id === Number(env.ADMIN_USER_ID)) return json({ error: "РђРєРєР°СѓРЅС‚ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° РјРµРЅСЏС‚СЊ РЅРµР»СЊР·СЏ" }, 403);
   await env.DB.prepare("UPDATE users SET status = ? WHERE id = ?").bind(status, id).run();
   await logAdmin(env, me.id, "status", `${target.full_name}: ${status}`);
   return json({ ok: true });
@@ -6123,19 +6122,19 @@ async function committeeSetStatus(request: Request, env: Env, id: number): Promi
 
 async function committeeResetPassword(request: Request, env: Env, id: number): Promise<Response> {
   const me = await committeeActor(request, env);
-  if (!me) return json({ error: "Нет доступа" }, 403);
+  if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?")
     .bind(id)
     .first<{ id: number; full_name: string }>();
-  if (!target) return json({ error: "Участник не найден" }, 404);
+  if (!target) return json({ error: "РЈС‡Р°СЃС‚РЅРёРє РЅРµ РЅР°Р№РґРµРЅ" }, 404);
   if (target.id === Number(env.ADMIN_USER_ID) && target.id !== me.id) {
-    return json({ error: "Пароль администратора может сбросить только он сам" }, 403);
+    return json({ error: "РџР°СЂРѕР»СЊ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° РјРѕР¶РµС‚ СЃР±СЂРѕСЃРёС‚СЊ С‚РѕР»СЊРєРѕ РѕРЅ СЃР°Рј" }, 403);
   }
   const password = randomToken(9);
   const { hash, salt } = await hashPassword(password);
   await env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, id).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
-  await logAdmin(env, me.id, "password", `${target.full_name}: пароль сброшен`);
+  await logAdmin(env, me.id, "password", `${target.full_name}: РїР°СЂРѕР»СЊ СЃР±СЂРѕС€РµРЅ`);
   return json({ ok: true, password });
 }
 
@@ -6402,15 +6401,15 @@ export default {
       const treasuryMatch = path.match(/^\/api\/treasury\/(\d+)$/);
       if (method === "DELETE" && treasuryMatch) return await deleteTreasury(request, env, Number(treasuryMatch[1]));
       if (method === "GET" && path === "/api/version") return await publicVersion(env);
-      return json({ error: "Не найдено" }, 404);
+      return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
     } catch (err) {
-      // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)
-      console.error("Ошибка", method, path, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
-      return json({ error: "Внутренняя ошибка сервера" }, 500);
+      // РџРѕРґСЂРѕР±РЅРѕСЃС‚Рё РЅРµ РѕС‚РґР°С‘Рј РІ РѕС‚РІРµС‚Рµ, РЅРѕ РїРёС€РµРј РІ Р¶СѓСЂРЅР°Р» Cloudflare (npx wrangler tail)
+      console.error("РћС€РёР±РєР°", method, path, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+      return json({ error: "Р’РЅСѓС‚СЂРµРЅРЅСЏСЏ РѕС€РёР±РєР° СЃРµСЂРІРµСЂР°" }, 500);
     }
   },
 
-  // Раз в минуту: напоминания о задачах
+  // Р Р°Р· РІ РјРёРЅСѓС‚Сѓ: РЅР°РїРѕРјРёРЅР°РЅРёСЏ Рѕ Р·Р°РґР°С‡Р°С…
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(sendDueReminders(env));
   },
