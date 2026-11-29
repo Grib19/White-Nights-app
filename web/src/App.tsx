@@ -395,6 +395,8 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const [trTitle, setTrTitle] = useState("");
   const [trComment, setTrComment] = useState("");
   const [trNote, setTrNote] = useState("");
+  const [trMonth, setTrMonth] = useState(new Date().getMonth() + 1);
+  const [trYear, setTrYear] = useState(2026);
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -461,6 +463,13 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     const { status } = await request("/api/committee/templates", "PUT", { title: bcTitle, body: bcBody });
     setBcNote(status === 200 ? "Шаблон сохранён" : "Не получилось сохранить");
   }
+
+  const monthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const monthKey = `${trYear}-${String(trMonth).padStart(2, "0")}`;
+  const monthOps = (treasury?.ops ?? []).filter((o) => o.date.startsWith(monthKey));
+  const mIncome = monthOps.filter((o) => o.type === "income").reduce((sum, o) => sum + o.amount, 0);
+  const mExpense = monthOps.filter((o) => o.type === "expense").reduce((sum, o) => sum + o.amount, 0);
+  const mBalance = mIncome - mExpense;
 
   const flags = viewer.features ?? {};
   const testMark = (id: string) => (flags[id] === "testing" ? " · тест" : "");
@@ -548,9 +557,39 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
             </div>
           )}
           {treasury && (
-            <div style={{ marginTop: 12 }}>
-              <b>Доходы и расходы по месяцам</b>
-              <TreasuryChart ops={treasury.ops} />
+            <div style={{ marginTop: 10 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <select style={{ ...input, width: 160, marginBottom: 0 }} value={trMonth} onChange={(e) => setTrMonth(Number(e.target.value))}>
+                  {monthNames.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <select style={{ ...input, width: 100, marginBottom: 0 }} value={trYear} onChange={(e) => setTrYear(Number(e.target.value))}>
+                  {[2026, 2027].map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
+                <div style={{ ...card, marginBottom: 0, minWidth: 230 }}>
+                  <b>Бюджет на {monthNames[trMonth - 1]}</b>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "6px 12px", marginTop: 8 }}>
+                    <span style={{ background: "rgba(96,165,250,0.18)", padding: "4px 8px", borderRadius: 4 }}>Доходы</span>
+                    <b style={{ textAlign: "right" }}>{mIncome}</b>
+                    <span style={{ background: "rgba(255,138,138,0.18)", padding: "4px 8px", borderRadius: 4 }}>Расходы</span>
+                    <b style={{ textAlign: "right" }}>{mExpense}</b>
+                    <span style={{ background: "rgba(52,211,153,0.18)", padding: "4px 8px", borderRadius: 4 }}>Остаток</span>
+                    <b style={{ textAlign: "right" }}>{mBalance}</b>
+                  </div>
+                </div>
+                <div style={{ ...card, marginBottom: 0, flex: 1, minWidth: 320 }}>
+                  <BudgetChart income={mIncome} expense={mExpense} balance={mBalance} />
+                </div>
+              </div>
             </div>
           )}
 
@@ -722,54 +761,53 @@ function ImportantAccess() {
   );
 }
 
-// График казны: доходы (зелёные) и расходы (красные) по месяцам
-function TreasuryChart({ ops }: { ops: { date: string; type: string; amount: number }[] }) {
-  const months = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
-  const income = Array.from({ length: 12 }, () => 0);
-  const expense = Array.from({ length: 12 }, () => 0);
-  for (const op of ops) {
-    const m = Number(op.date.slice(5, 7)) - 1;
-    if (m < 0 || m > 11) continue;
-    if (op.type === "income") income[m] += op.amount;
-    else expense[m] += op.amount;
-  }
-  const max = Math.max(1, ...income, ...expense);
-  const w = 680;
-  const h = 240;
-  const padT = 16;
-  const padB = 34;
+// Бюджет на месяц: три столбика — доходы, расходы, остаток
+function BudgetChart({ income, expense, balance }: { income: number; expense: number; balance: number }) {
+  const max = Math.max(1, income, expense, Math.abs(balance));
+  const w = 620;
+  const h = 260;
+  const padL = 46;
+  const padR = 12;
+  const padT = 20;
+  const padB = 38;
   const plotH = h - padT - padB;
-  const step = w / 12;
-  const bw = step * 0.28;
-  const yOf = (v: number) => padT + plotH - (v / max) * plotH;
+  const plotW = w - padL - padR;
+  const bars = [
+    { label: "Доходы", value: income, color: "#60a5fa" },
+    { label: "Расходы", value: expense, color: "#ff8a8a" },
+    { label: "Остаток", value: balance, color: "#34d399" },
+  ];
+  const bw = Math.min(90, plotW / 4);
+  const step = plotW / 3;
+  const yOf = (v: number) => padT + plotH - (Math.max(0, v) / max) * plotH;
   return (
-    <div>
-      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-          <line key={f} x1={0} x2={w} y1={padT + plotH * f} y2={padT + plotH * f} stroke="#1e3a5f" strokeDasharray="3 4" />
-        ))}
-        {income.map((v, i) => {
-          const x = i * step + step / 2 - bw - 2;
-          return (
-            <g key={i}>
-              <rect x={x} y={yOf(v)} width={bw} height={Math.max(0, padT + plotH - yOf(v))} rx={2} fill="#34d399" opacity={v === 0 ? 0.2 : 0.9}>
-                <title>{`${months[i]}: доход ${v}`}</title>
-              </rect>
-              <rect x={x + bw + 4} y={yOf(expense[i])} width={bw} height={Math.max(0, padT + plotH - yOf(expense[i]))} rx={2} fill="#ff8a8a" opacity={expense[i] === 0 ? 0.2 : 0.9}>
-                <title>{`${months[i]}: расход ${expense[i]}`}</title>
-              </rect>
-              <text x={i * step + step / 2} y={h - 12} fontSize="9" fill="#94a3b8" textAnchor="middle">
-                {months[i]}
-              </text>
-            </g>
-          );
-        })}
-        <line x1={0} x2={w} y1={padT + plotH} y2={padT + plotH} stroke="#94a3b8" />
-      </svg>
-      <div style={{ display: "flex", gap: 14, color: colors.gray, fontSize: 12 }}>
-        <span style={{ color: "#34d399" }}>■ доходы</span>
-        <span style={{ color: "#ff8a8a" }}>■ расходы</span>
-      </div>
-    </div>
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+        <g key={f}>
+          <line x1={padL} x2={w - padR} y1={padT + plotH * f} y2={padT + plotH * f} stroke="#1e3a5f" strokeDasharray="3 4" />
+          <text x={padL - 6} y={padT + plotH * f + 4} fontSize="10" fill="#94a3b8" textAnchor="end">
+            {Math.round(max * (1 - f))}
+          </text>
+        </g>
+      ))}
+      {bars.map((b, i) => {
+        const x = padL + step * i + (step - bw) / 2;
+        const y = yOf(b.value);
+        return (
+          <g key={b.label}>
+            <rect x={x} y={y} width={bw} height={Math.max(0, padT + plotH - y)} rx={3} fill={b.color} opacity={b.value === 0 ? 0.25 : 0.85}>
+              <title>{`${b.label}: ${b.value}`}</title>
+            </rect>
+            <text x={x + bw / 2} y={y - 4} fontSize="11" fill="#e2e8f0" textAnchor="middle">
+              {b.value}
+            </text>
+            <text x={x + bw / 2} y={h - 14} fontSize="11" fill="#94a3b8" textAnchor="middle">
+              {b.label}
+            </text>
+          </g>
+        );
+      })}
+      <line x1={padL} x2={w - padR} y1={padT + plotH} y2={padT + plotH} stroke="#94a3b8" />
+    </svg>
   );
 }
