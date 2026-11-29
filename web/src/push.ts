@@ -23,9 +23,20 @@ export async function enablePush(): Promise<string | null> {
   const { data } = await request("/api/push/key");
   if (!data?.key) return "На сервере ещё не настроены ключи push-уведомлений.";
   const reg = await navigator.serviceWorker.ready;
-  const sub =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(data.key) }));
+  const wanted = keyToBytes(data.key);
+
+  // Если в браузере осталась подписка на старый ключ, переоформляем её
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const current = sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : new Uint8Array();
+    const same = current.length === wanted.length && current.every((b, i) => b === wanted[i]);
+    if (!same) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted });
+
   const { status } = await request("/api/push/subscribe", "POST", sub.toJSON());
   if (status >= 400) return "Не удалось сохранить подписку на сервере.";
   return null;
