@@ -323,7 +323,7 @@ function PendingCard({
       <label>
         Роль
         <select style={input} value={role} onChange={(e) => setRole(e.target.value)}>
-          {["candidate", "fighter", "master", "commissar", "commander", "press"].map((r) => (
+          {["candidate", "fighter", "master", "commissar", "commander", "press", "ex_commander", "ex_commissar", "ex_master"].map((r) => (
             <option key={r} value={r}>{roleLabel(r)}</option>
           ))}
         </select>

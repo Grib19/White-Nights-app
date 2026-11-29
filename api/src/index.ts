@@ -24,10 +24,10 @@ export interface Env {
   AI: Ai;
 }
 
-type Role = "candidate" | "fighter" | "master" | "commissar" | "commander" | "press";
+type Role = "candidate" | "fighter" | "master" | "commissar" | "commander" | "press" | "ex_commander" | "ex_commissar" | "ex_master";
 type Status = "pending" | "approved" | "rejected";
 
-const ROLES: Role[] = ["candidate", "fighter", "master", "commissar", "commander", "press"];
+const ROLES: Role[] = ["candidate", "fighter", "master", "commissar", "commander", "press", "ex_commander", "ex_commissar", "ex_master"];
 // Роли, которые может назначать только командир или комиссар
 const SENIOR_ROLES: Role[] = ["master", "commissar", "commander"];
 // Роли, которые могут подтверждать регистрацию
@@ -4200,77 +4200,77 @@ const FEATURES: FeatureDef[] = [
   {
     id: "important_posts",
     title: "Писать в «Важное»",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "music_upload",
     title: "Добавлять и удалять песни",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_create",
     title: "Создавать альбомы",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_manage",
     title: "Менять любые альбомы",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_upload_all",
     title: "Добавлять фото в любой альбом",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_delete_others",
     title: "Удалять чужие фото",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "users_approve",
     title: "Подтверждать заявки",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "info_edit",
     title: "Редактировать документы «Информации»",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "important_grant",
     title: "Выдавать право писать в «Важное»",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "profile_private",
     title: "Видеть закрытые данные профилей",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "feed_delete_others",
     title: "Удалять чужие посты и комментарии",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_delete_others",
     title: "Удалять чужие сообщения в общих чатах",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_manage_general",
     title: "Менять общие чаты: фото, название, закрепление",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_assign_others",
     title: "Ставить задачи другим и всему отряду",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_confirm",
     title: "Подтверждать выполнение задач",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
 ];
 

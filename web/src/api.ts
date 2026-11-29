@@ -19,6 +19,9 @@ export const ROLES = [
   { value: "commissar", label: "Комиссар" },
   { value: "commander", label: "Командир" },
   { value: "press", label: "Пресрук" },
+  { value: "ex_commander", label: "Экс-командир" },
+  { value: "ex_commissar", label: "Экс-комиссар" },
+  { value: "ex_master", label: "Экс-мастер" },
 ];
 
 export const COMMITTEE_ROLES = ["master", "commissar", "commander"];
