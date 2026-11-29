@@ -230,6 +230,11 @@ export function RatingPage({ viewer }: { viewer: User }) {
             />
           </div>
 
+          <div style={{ ...card }}>
+            <b>Баллы по участникам</b>
+            <PeopleChart rows={data.rating} />
+          </div>
+
           <div style={{ ...card, overflowX: "auto" }}>
             <b>Рейтинг за период</b>
             {data.rating.length === 0 && <p style={{ color: colors.gray }}>Пока нет событий за этот период.</p>}
@@ -536,5 +541,49 @@ function BarChart({ monthly, max }: { monthly: number[]; max: number }) {
       })}
       <line x1={0} x2={w} y1={h} y2={h} stroke="#94a3b8" strokeWidth="1" />
     </svg>
+  );
+}
+
+// Горизонтальный график: у каждого участника своя полоска от нулевой линии
+function PeopleChart({ rows }: { rows: RatingRow[] }) {
+  if (rows.length === 0) return <p style={{ color: colors.gray }}>Пока нет данных за период.</p>;
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.points)));
+  return (
+    <div style={{ marginTop: 8 }}>
+      {rows.map((r) => {
+        const width = (Math.abs(r.points) / max) * 50;
+        const positive = r.points >= 0;
+        return (
+          <div key={r.user_id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <span
+              style={{ width: 170, flexShrink: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+              title={r.name}
+            >
+              {r.name}
+            </span>
+            <div style={{ position: "relative", flex: 1, height: 16, background: colors.field, borderRadius: 4 }}>
+              <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "#94a3b8" }} />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 2,
+                  bottom: 2,
+                  left: positive ? "50%" : `${50 - width}%`,
+                  width: `${width}%`,
+                  background: positive ? "#34d399" : "#ef4444",
+                  borderRadius: 3,
+                  opacity: 0.9,
+                }}
+              />
+            </div>
+            <span style={{ width: 48, textAlign: "right", fontSize: 13, fontWeight: 700 }}>{r.points}</span>
+          </div>
+        );
+      })}
+      <div style={{ display: "flex", gap: 14, color: colors.gray, fontSize: 12, marginTop: 4 }}>
+        <span style={{ color: "#34d399" }}>■ положительные</span>
+        <span style={{ color: "#ef4444" }}>■ отрицательные</span>
+      </div>
+    </div>
   );
 }
