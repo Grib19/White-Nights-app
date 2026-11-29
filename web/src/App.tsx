@@ -375,7 +375,7 @@ export function App() {
 function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
-  const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast">("users");
+  const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast" | "treasury">("users");
   const [reports, setReports] = useState<
     { id: number; target_type: string; target_id: number; reason: string; status: string; created_at: string; reporter: string; preview?: string }[]
   >([]);
@@ -383,6 +383,18 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const [bcTitle, setBcTitle] = useState("");
   const [bcBody, setBcBody] = useState("");
   const [bcNote, setBcNote] = useState("");
+  const [treasury, setTreasury] = useState<{
+    ops: { id: number; date: string; type: string; amount: number; title: string; comment: string; author: string }[];
+    income: number;
+    expense: number;
+    balance: number;
+  } | null>(null);
+  const [trDate, setTrDate] = useState(new Date().toISOString().slice(0, 10));
+  const [trType, setTrType] = useState("income");
+  const [trAmount, setTrAmount] = useState("");
+  const [trTitle, setTrTitle] = useState("");
+  const [trComment, setTrComment] = useState("");
+  const [trNote, setTrNote] = useState("");
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -408,9 +420,16 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     load();
   }, []);
 
+  async function loadTreasury() {
+    const { status, data } = await request("/api/treasury");
+    if (status === 200) setTreasury(data);
+    else setTrNote(data.error ?? "Не удалось загрузить казну");
+  }
+
   useEffect(() => {
     if (tab === "reports") void loadReports();
     if (tab === "broadcast") void loadTemplate();
+    if (tab === "treasury") void loadTreasury();
   }, [tab]);
 
   async function decide(id: number, action: "approve" | "reject", role = "candidate") {
@@ -451,6 +470,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     ["important", "Право писать в «Важное»"],
     ...(flags.committee_reports ? ([["reports", `Жалобы${testMark("committee_reports")}`]] as [typeof tab, string][]) : []),
     ...(flags.committee_broadcast ? ([["broadcast", `Рассылка${testMark("committee_broadcast")}`]] as [typeof tab, string][]) : []),
+    ...(flags.treasury ? ([["treasury", `Казна${testMark("treasury")}`]] as [typeof tab, string][]) : []),
   ];
 
   return (
@@ -509,6 +529,83 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
           ))}
           {message && <p>{message}</p>}
         </>
+      )}
+
+      {tab === "treasury" && (
+        <div style={{ ...card }}>
+          <b>Казна</b>
+          {treasury && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginTop: 8 }}>
+              <div style={{ fontSize: 14 }}>
+                <span style={{ color: colors.gray }}>Доход:</span> <b>{treasury.income}</b>
+              </div>
+              <div style={{ fontSize: 14 }}>
+                <span style={{ color: colors.gray }}>Расход:</span> <b>{treasury.expense}</b>
+              </div>
+              <div style={{ fontSize: 14 }}>
+                <span style={{ color: colors.gray }}>Остаток:</span> <b>{treasury.balance}</b>
+              </div>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+            <input style={{ ...input, width: 150, marginBottom: 0 }} type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
+            <select style={{ ...input, width: 130, marginBottom: 0 }} value={trType} onChange={(e) => setTrType(e.target.value)}>
+              <option value="income">Доход</option>
+              <option value="expense">Расход</option>
+            </select>
+            <input style={{ ...input, width: 120, marginBottom: 0 }} type="number" placeholder="Сумма" value={trAmount} onChange={(e) => setTrAmount(e.target.value)} />
+            <input style={{ ...input, flex: 1, minWidth: 200, marginBottom: 0 }} placeholder="Назначение" value={trTitle} onChange={(e) => setTrTitle(e.target.value)} />
+            <input style={{ ...input, flex: 1, minWidth: 180, marginBottom: 0 }} placeholder="Комментарий (необязательно)" value={trComment} onChange={(e) => setTrComment(e.target.value)} />
+            <button
+              type="button"
+              style={{ ...button, width: "auto", padding: "8px 14px" }}
+              onClick={() => {
+                request("/api/treasury", "POST", { date: trDate, type: trType, amount: Number(trAmount), title: trTitle, comment: trComment }).then(({ status, data }) => {
+                  if (status === 200) {
+                    setTrAmount("");
+                    setTrTitle("");
+                    setTrComment("");
+                    setTrNote("Операция добавлена");
+                    void loadTreasury();
+                  } else setTrNote(data.error ?? "Не получилось");
+                });
+              }}
+            >
+              Добавить
+            </button>
+          </div>
+          {trNote && <p style={{ color: colors.yellow, fontSize: 14 }}>{trNote}</p>}
+
+          <div style={{ marginTop: 10 }}>
+            {(!treasury || treasury.ops.length === 0) && <p style={{ color: colors.gray }}>Операций пока нет.</p>}
+            {treasury?.ops.map((o) => (
+              <div key={o.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                <span>
+                  {o.date} · {o.type === "income" ? "доход" : "расход"} · {o.title}
+                  {o.comment ? <span style={{ color: colors.gray }}> ({o.comment})</span> : null}
+                </span>
+                <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <b style={{ color: o.type === "income" ? "#34d399" : "#ff8a8a" }}>
+                    {o.type === "income" ? "+" : "−"}
+                    {o.amount}
+                  </b>
+                  <button
+                    type="button"
+                    style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                    onClick={() => {
+                      if (window.confirm("Удалить операцию?"))
+                        request(`/api/treasury/${o.id}`, "DELETE").then(({ status }) => {
+                          if (status === 200) void loadTreasury();
+                        });
+                    }}
+                  >
+                    Удалить
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {tab === "broadcast" && (
