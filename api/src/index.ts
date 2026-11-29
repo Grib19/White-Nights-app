@@ -6037,6 +6037,12 @@ async function deleteTreasury(request: Request, env: Env, id: number): Promise<R
   return json({ ok: true });
 }
 
+async function publicVersion(env: Env): Promise<Response> {
+  return json({ version: await appSetting(env, "app_version", "0.7") });
+}
+
+async function publicHealth
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -6395,6 +6401,7 @@ export default {
       if (method === "POST" && path === "/api/treasury") return await addTreasury(request, env);
       const treasuryMatch = path.match(/^\/api\/treasury\/(\d+)$/);
       if (method === "DELETE" && treasuryMatch) return await deleteTreasury(request, env, Number(treasuryMatch[1]));
+      if (method === "GET" && path === "/api/version") return await publicVersion(env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

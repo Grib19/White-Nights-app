@@ -31,6 +31,8 @@ export function App() {
   const [taskOpen, setTaskOpen] = useState(0);
   // Чат, который нужно открыть после «Написать сообщение»
   const [openChatId, setOpenChatId] = useState<number | null>(null);
+  // Версия сайта в правом нижнем углу
+  const [version, setVersion] = useState("");
   // Значок «Комсостав» в меню: сколько заявок ждут подтверждения
   const [pendingCount, setPendingCount] = useState(0);
   // Последняя рассылка комсостава
@@ -99,6 +101,14 @@ export function App() {
       })
       .catch(() => undefined);
   }, [user]);
+
+  useEffect(() => {
+    request("/api/version")
+      .then(({ status, data }) => {
+        if (status === 200 && data.version) setVersion(data.version);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Ошибки браузера отправляем в админ-панель
   useEffect(() => {
@@ -343,7 +353,15 @@ export function App() {
             {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
         </div>
-      </main>
+        {version && (
+        <div
+          title="Версия сайта"
+          style={{ position: "fixed", right: 12, bottom: 10, fontSize: 12, color: "#94a3b8", opacity: 0.75, pointerEvents: "none", zIndex: 40 }}
+        >
+          v{version}
+        </div>
+      )}
+    </main>
     );
   }
 
