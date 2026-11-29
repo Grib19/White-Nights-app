@@ -325,36 +325,99 @@ export function AdminPage({ viewer }: { viewer: User }) {
   );
 }
 
-// Простой столбчатый график за 14 дней
+// Столбчатый график за 14 дней: подписи значений, сетка, итоги
 function BarChart({ series }: { series: { date: string; n: number }[] }) {
-  const max = Math.max(1, ...series.map((p) => p.n));
-  const width = 640;
-  const height = 150;
-  const gap = 6;
-  const bar = (width - gap * (series.length - 1)) / series.length;
+  const total = series.reduce((sum, p) => sum + p.n, 0);
+  const max = Math.max(0, ...series.map((p) => p.n));
+  const peak = series.find((p) => p.n === max);
+
+  if (total === 0) {
+    return (
+      <div style={{ ...card, color: colors.gray, padding: 18, textAlign: "center" }}>
+        За последние 14 дней данных нет.
+      </div>
+    );
+  }
+
+  // Красивый верх шкалы: 1, 2, 5, 10, 20, 50...
+  const niceMax = (v: number): number => {
+    if (v <= 1) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    const f = v / p;
+    const m = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+    return m * p;
+  };
+  const top = niceMax(max);
+  const w = 680;
+  const h = 230;
+  const padL = 42;
+  const padR = 8;
+  const padT = 18;
+  const padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const gap = 5;
+  const bw = (plotW - gap * (series.length - 1)) / series.length;
+  const yOf = (v: number) => padT + plotH - (v / top) * plotH;
+  const gridValues = [0, top / 4, top / 2, (top * 3) / 4, top];
+
   return (
-    <svg viewBox={`0 0 ${width} ${height + 22}`} style={{ width: "100%", height: "auto", display: "block" }}>
-      {series.map((p, i) => {
-        const h = (p.n / max) * (height - 16);
-        return (
-          <g key={p.date}>
-            <rect
-              x={i * (bar + gap)}
-              y={height - h}
-              width={bar}
-              height={h}
-              rx={3}
-              fill="#34d399"
-              opacity={p.n === 0 ? 0.15 : 0.85}
-            >
-              <title>{`${p.date}: ${p.n}`}</title>
-            </rect>
-            <text x={i * (bar + gap) + bar / 2} y={height + 16} fontSize="10" fill="#94a3b8" textAnchor="middle">
-              {p.date.slice(8)}
+    <div>
+      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {gridValues.map((v) => (
+          <g key={v}>
+            <line x1={padL} x2={w - padR} y1={yOf(v)} y2={yOf(v)} stroke="#1e3a5f" strokeWidth="1" strokeDasharray="3 4" />
+            <text x={padL - 6} y={yOf(v) + 4} fontSize="10" fill="#94a3b8" textAnchor="end">
+              {Math.round(v)}
             </text>
           </g>
-        );
-      })}
-    </svg>
+        ))}
+
+        {series.map((p, idx) => {
+          const x = padL + idx * (bw + gap);
+          const barH = (p.n / top) * plotH;
+          const isToday = idx === series.length - 1;
+          return (
+            <g key={p.date}>
+              <rect
+                x={x}
+                y={padT + plotH - barH}
+                width={bw}
+                height={barH}
+                rx={3}
+                fill={isToday ? "#facc15" : "#34d399"}
+                opacity={p.n === 0 ? 0.18 : 0.9}
+              >
+                <title>{`${p.date}: ${p.n}`}</title>
+              </rect>
+              {p.n > 0 && (
+                <text x={x + bw / 2} y={padT + plotH - barH - 4} fontSize="10" fill="#e2e8f0" textAnchor="middle">
+                  {p.n}
+                </text>
+              )}
+              <text x={x + bw / 2} y={h - 14} fontSize="9" fill="#94a3b8" textAnchor="middle">
+                {`${p.date.slice(8, 10)}.${p.date.slice(5, 7)}`}
+              </text>
+            </g>
+          );
+        })}
+
+        <line x1={padL} x2={w - padR} y1={padT + plotH} y2={padT + plotH} stroke="#94a3b8" strokeWidth="1" />
+      </svg>
+
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: colors.gray, fontSize: 13, marginTop: 4 }}>
+        <span>
+          Всего за 14 дней: <b style={{ color: colors.white }}>{total}</b>
+        </span>
+        <span>
+          В среднем за день: <b style={{ color: colors.white }}>{(total / series.length).toFixed(1)}</b>
+        </span>
+        <span>
+          Максимум за день: <b style={{ color: colors.white }}>{max}</b>
+          {peak && ` (${peak.date.slice(8, 10)}.${peak.date.slice(5, 7)})`}
+        </span>
+        <span style={{ color: "#facc15" }}>жёлтый столбик — сегодня</span>
+      </div>
+    </div>
   );
 }
