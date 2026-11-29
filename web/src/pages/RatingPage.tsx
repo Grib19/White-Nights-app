@@ -70,6 +70,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
   const [personId, setPersonId] = useState<number | null>(null);
   const [person, setPerson] = useState<PersonData | null>(null);
   const [personErr, setPersonErr] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   async function load() {
     const params = new URLSearchParams({ mode, year: String(year), month: String(month), quarter: String(quarter) });
@@ -117,9 +118,35 @@ export function RatingPage({ viewer }: { viewer: User }) {
     setRows((cur) => ({ ...cur, [id]: { ...rowOf(id), ...patch } }));
   }
 
+  async function startEdit(id: number) {
+    const { status, data: d } = await request(`/api/rating/events/${id}`);
+    if (status !== 200) {
+      setNote(d.error ?? "Не удалось открыть событие");
+      return;
+    }
+    const ev = d.event;
+    setEditingId(ev.id);
+    setEventDate(ev.date);
+    setEventTitle(ev.title);
+    const next: Record<number, { attendance: string; activity: string; help: string; rules: string; communication: string }> = {};
+    for (const e of ev.entries) {
+      next[e.user_id] = {
+        attendance: e.attendance,
+        activity: String(e.activity),
+        help: String(e.help),
+        rules: String(e.rules),
+        communication: String(e.communication),
+      };
+    }
+    setRows(next);
+    setShowForm(true);
+  }
+
   async function saveEvent() {
     const entries = users.map((u) => ({ user_id: u.id, ...rowOf(u.id) }));
-    const { status, data: d } = await request("/api/rating/events", "POST", {
+    const url = editingId ? `/api/rating/events/${editingId}` : "/api/rating/events";
+    const method = editingId ? "PUT" : "POST";
+    const { status, data: d } = await request(url, method, {
       date: eventDate,
       title: eventTitle,
       entries: entries.map((e) => ({
@@ -135,6 +162,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
       setNote("Событие сохранено");
       setEventTitle("");
       setRows({});
+      setEditingId(null);
       setShowForm(false);
       await Promise.all([load(), loadCommittee()]);
     } else setNote(d.error ?? "Не получилось сохранить");
@@ -245,13 +273,28 @@ export function RatingPage({ viewer }: { viewer: User }) {
             <div style={{ ...card }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <b>События</b>
-                <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => setShowForm((v) => !v)}>
+                <button
+                  type="button"
+                  style={{ ...button, width: "auto", padding: "8px 14px" }}
+                  onClick={() => {
+                    if (showForm) {
+                      setShowForm(false);
+                      return;
+                    }
+                    setEditingId(null);
+                    setEventTitle("");
+                    setRows({});
+                    setEventDate(new Date().toISOString().slice(0, 10));
+                    setShowForm(true);
+                  }}
+                >
                   {showForm ? "Скрыть форму" : "Добавить событие"}
                 </button>
               </div>
 
               {showForm && (
                 <div style={{ marginTop: 10 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{editingId ? "Редактировать событие" : "Новое событие"}</div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input style={{ ...input, width: 170, marginBottom: 0 }} type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
                     <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="Название события" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
@@ -327,18 +370,23 @@ export function RatingPage({ viewer }: { viewer: User }) {
                     <span>
                       {e.date} · {e.title} <span style={{ color: colors.gray }}>({e.entries})</span>
                     </span>
-                    <button
-                      type="button"
-                      style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
-                      onClick={() => {
-                        if (window.confirm(`Удалить событие «${e.title}»?`))
-                          request(`/api/rating/events/${e.id}`, "DELETE").then(({ status }) => {
-                            if (status === 200) void Promise.all([load(), loadCommittee()]);
-                          });
-                      }}
-                    >
-                      Удалить
-                    </button>
+                    <span style={{ display: "flex", gap: 6 }}>
+                      <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => void startEdit(e.id)}>
+                        Изменить
+                      </button>
+                      <button
+                        type="button"
+                        style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                        onClick={() => {
+                          if (window.confirm(`Удалить событие «${e.title}»?`))
+                            request(`/api/rating/events/${e.id}`, "DELETE").then(({ status }) => {
+                              if (status === 200) void Promise.all([load(), loadCommittee()]);
+                            });
+                        }}
+                      >
+                        Удалить
+                      </button>
+                    </span>
                   </div>
                 ))}
               </div>

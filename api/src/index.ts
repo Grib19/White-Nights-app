@@ -5883,6 +5883,51 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
   });
 }
 
+async function getRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const event = await env.DB.prepare("SELECT id, date, title FROM rating_events WHERE id = ?").bind(id).first();
+  if (!event) return json({ error: "Событие не найдено" }, 404);
+  const entries = (
+    await env.DB.prepare(
+      "SELECT user_id, attendance, activity, help, rules, communication FROM rating_entries WHERE event_id = ?",
+    )
+      .bind(id)
+      .all()
+  ).results;
+  return json({ event: { ...event, entries } });
+}
+
+async function updateRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const date = str(body.date, 10);
+  const title = str(body.title, 200);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Укажите дату" }, 400);
+  if (!title) return json({ error: "Укажите название события" }, 400);
+  const exists = await env.DB.prepare("SELECT 1 AS ok FROM rating_events WHERE id = ?").bind(id).first();
+  if (!exists) return json({ error: "Событие не найдено" }, 404);
+  await env.DB.prepare("UPDATE rating_events SET date = ?, title = ? WHERE id = ?").bind(date, title, id).run();
+  await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
+  const entries = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
+  const attendanceOk = ["present", "late", "excused", "absent"];
+  for (const entry of entries) {
+    const userId = Number(entry.user_id);
+    if (!Number.isInteger(userId) || userId <= 0) continue;
+    const attendance = attendanceOk.includes(String(entry.attendance)) ? String(entry.attendance) : "present";
+    const num = (v: unknown) => Math.max(-10, Math.min(10, Number(v) || 0));
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO rating_entries (event_id, user_id, attendance, activity, help, rules, communication)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, userId, attendance, num(entry.activity), num(entry.help), num(entry.rules), num(entry.communication))
+      .run();
+  }
+  await logAdmin(env, me.id, "rating", `Изменено событие ${id}: ${date} ${title}`);
+  return json({ ok: true, id });
+}
+
 async function listRatingEvents(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
@@ -6287,6 +6332,8 @@ export default {
       if (method === "GET" && path === "/api/rating/events") return await listRatingEvents(request, env);
       if (method === "POST" && path === "/api/rating/events") return await saveRatingEvent(request, env);
       const ratingEventMatch = path.match(/^\/api\/rating\/events\/(\d+)$/);
+      if (method === "GET" && ratingEventMatch) return await getRatingEvent(request, env, Number(ratingEventMatch[1]));
+      if (method === "PUT" && ratingEventMatch) return await updateRatingEvent(request, env, Number(ratingEventMatch[1]));
       if (method === "DELETE" && ratingEventMatch) return await deleteRatingEvent(request, env, Number(ratingEventMatch[1]));
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
