@@ -91,7 +91,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
     <section>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Галерея</h2>
-        {canManage && connected && (
+        {canManage && (
           <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => setCreating((v) => !v)}>
             {creating ? "Отмена" : "+ Альбом"}
           </button>
@@ -104,7 +104,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
         <div style={{ ...card, marginBottom: 12 }}>
           <b>Google Диск не настроен на сервере.</b>
           <p style={{ color: colors.gray, fontSize: 14, margin: "6px 0 0" }}>
-            Нужно задать GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET — после этого здесь появится кнопка подключения.
+            Пока фото хранятся в самом приложении. Чтобы подключить Диск, нужны GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET.
           </p>
         </div>
       )}
@@ -113,7 +113,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
         <div style={{ ...card, marginBottom: 12 }}>
           <b>Google Диск ещё не подключён.</b>
           <p style={{ color: colors.gray, fontSize: 14 }}>
-            Фотографии хранятся на Google Диске. Подключить его может комсостав или пресрук — один раз для всего отряда.
+            Пока фото хранятся в приложении (до 1 ГБ). Подключить Диск может комсостав или пресрук — один раз для всего отряда.
           </p>
           <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void connectDrive()}>
             Подключить Google Диск
@@ -121,16 +121,12 @@ export function GalleryPage({ viewer }: { viewer: User }) {
         </div>
       )}
 
-      {!canManage && !connected && (
-        <p style={{ color: colors.gray }}>Галерея пока не подключена. Попросите комсостав подключить Google Диск.</p>
-      )}
-
-      {creating && canManage && connected && <CreateAlbum onCreated={() => {
+      {creating && canManage && <CreateAlbum onCreated={() => {
         setCreating(false);
         loadAlbums();
       }} />}
 
-      {albums.length === 0 && connected && <p style={{ color: colors.blue }}>Альбомов пока нет.</p>}
+      {albums.length === 0 && <p style={{ color: colors.blue }}>Альбомов пока нет.</p>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
         {albums.map((a) => (
@@ -402,20 +398,22 @@ function AlbumView({
         </div>
       )}
 
-      {!connected && <p style={{ color: colors.gray }}>Google Диск ещё не подключён — фотографии не загрузятся.</p>}
+      {!connected && (
+        <p style={{ color: colors.gray }}>Google Диск не подключён: фотографии сохраняются в приложении (до 1 ГБ).</p>
+      )}
       {!connected && canManage && (
         <button type="button" style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 12 }} onClick={onConnect}>
           Подключить Google Диск
         </button>
       )}
 
-      {connected && canUpload && (
+      {canUpload && (
         <label style={{ ...button, display: "inline-block", width: "auto", padding: "8px 14px", marginBottom: 12, cursor: busy ? "default" : "pointer", boxSizing: "border-box" }}>
           {busy ? progress || "Загружаю…" : "Добавить фото"}
           <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={(e) => void onFiles(e)} />
         </label>
       )}
-      {connected && !canUpload && <p style={{ color: colors.gray }}>Фото в этот альбом добавляет комсостав и пресрук.</p>}
+      {!canUpload && <p style={{ color: colors.gray }}>Фото в этот альбом добавляет комсостав и пресрук.</p>}
 
       {photos.length === 0 && <p style={{ color: colors.gray }}>В этом альбоме пока нет фото.</p>}
 

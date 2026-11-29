@@ -3750,6 +3750,15 @@ async function driveUpload(env: Env, token: string, folderId: string, name: stri
   return created.id;
 }
 
+// Удаление файла фото: с Диска или из встроенного хранилища (префикс kv:)
+async function removePhotoFile(env: Env, token: string | null, ref: string): Promise<void> {
+  if (ref.startsWith("kv:")) {
+    await env.FILES.delete(`gphoto:${ref.slice(3)}`);
+    return;
+  }
+  await driveDelete(env, token, ref);
+}
+
 async function driveDelete(env: Env, token: string | null, fileId: string): Promise<void> {
   if (!token) return;
   const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
@@ -3876,7 +3885,7 @@ async function deleteAlbum(request: Request, env: Env, id: number): Promise<Resp
     await env.DB.prepare("SELECT id, drive_file_id FROM album_photos WHERE album_id = ?").bind(id).all<{ id: number; drive_file_id: string }>()
   ).results;
   const token = await driveToken(env);
-  for (const p of photos) await driveDelete(env, token, p.drive_file_id);
+  for (const p of photos) await removePhotoFile(env, token, p.drive_file_id);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM album_photos WHERE album_id = ?").bind(id),
     env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(id),
@@ -3893,9 +3902,6 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   if (!(manager || album.created_by === user.id || album.upload_scope === "all")) {
     return json({ error: "В этот альбом фото добавляет комсостав и пресрук" }, 403);
   }
-  if (!(await galleryConnected(env))) {
-    return json({ error: "Google Диск не подключён" }, 503);
-  }
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (!GALLERY_TYPES.includes(type)) return json({ error: "Можно загружать только фото: jpg, png, webp, gif" }, 400);
   const bytes = await request.arrayBuffer();
@@ -3903,15 +3909,24 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   if (bytes.byteLength > GALLERY_MAX_PHOTO) return json({ error: "Фото больше 20 МБ" }, 413);
   const name = decodeHeader(request.headers.get("x-file-name"), 200) || `Фото ${Date.now()}`;
   const caption = decodeHeader(request.headers.get("x-caption"), GALLERY_CAPTION_MAX);
-  const token = await driveToken(env);
-  const auth = await gdriveAuth(env);
-  if (!token || !auth) return json({ error: "Не удалось войти в Google Диск, подключите его заново" }, 502);
-  const fileId = await driveUpload(env, token, auth.folder_id, name, type, bytes);
-  if (!fileId) return json({ error: "Google Диск не принял файл, попробуйте ещё раз" }, 502);
+  // Диск подключён — грузим туда; если нет, храним в приложении, чтобы галерея работала сразу
+  let storageRef: string;
+  if (await galleryConnected(env)) {
+    const token = await driveToken(env);
+    const auth = await gdriveAuth(env);
+    if (!token || !auth) return json({ error: "Не удалось войти в Google Диск, подключите его заново" }, 502);
+    const fileId = await driveUpload(env, token, auth.folder_id, name, type, bytes);
+    if (!fileId) return json({ error: "Google Диск не принял файл, попробуйте ещё раз" }, 502);
+    storageRef = fileId;
+  } else {
+    const key = randomToken(16);
+    await env.FILES.put(`gphoto:${key}`, bytes, { metadata: { contentType: type, name } });
+    storageRef = `kv:${key}`;
+  }
   const res = await env.DB.prepare(
     "INSERT INTO album_photos (album_id, drive_file_id, mime, name, caption, added_by) VALUES (?, ?, ?, ?, ?, ?)",
   )
-    .bind(albumId, fileId, type, name, caption, user.id)
+    .bind(albumId, storageRef, type, name, caption, user.id)
     .run();
   const photoId = Number(res.meta.last_row_id);
   if (album.cover_photo_id === null) {
@@ -3928,6 +3943,18 @@ async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Re
     .bind(id)
     .first<{ drive_file_id: string; mime: string; name: string }>();
   if (!row) return json({ error: "Фото не найдено" }, 404);
+  if (row.drive_file_id.startsWith("kv:")) {
+    const file = await env.FILES.getWithMetadata<{ contentType: string }>(`gphoto:${row.drive_file_id.slice(3)}`, "arrayBuffer");
+    if (!file.value) return json({ error: "Фото не найдено" }, 404);
+    return new Response(file.value, {
+      headers: {
+        "content-type": file.metadata?.contentType ?? row.mime,
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        ...CORS,
+      },
+    });
+  }
   const token = await driveToken(env);
   if (!token) return json({ error: "Google Диск не подключён" }, 503);
   const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?alt=media`, {
@@ -3971,7 +3998,7 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
   if (!(canManageGallery(user) || row.added_by === user.id)) {
     return json({ error: "Удалить фото может загрузивший, комсостав и пресрук" }, 403);
   }
-  await driveDelete(env, await driveToken(env), row.drive_file_id);
+  await removePhotoFile(env, await driveToken(env), row.drive_file_id);
   await env.DB.prepare("DELETE FROM album_photos WHERE id = ?").bind(id).run();
   // Обложка была эта фотография — ставим следующую по порядку
   const album = await env.DB.prepare("SELECT cover_photo_id FROM albums WHERE id = ?").bind(row.album_id).first<{ cover_photo_id: number | null }>();
