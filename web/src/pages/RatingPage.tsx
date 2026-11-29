@@ -257,7 +257,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
                     <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="Название события" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
                   </div>
                   <div style={{ marginTop: 8, color: colors.gray, fontSize: 13 }}>
-                    Все участники попадают в событие. Укажите посещение и оценки (0–5); «не был» даёт −1 балл.
+                    Все участники попадают в событие. Оценки могут быть отрицательными, максимум за событие — 10 баллов.
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, color: colors.gray, fontSize: 12 }}>
                     <span style={{ minWidth: 220, flex: 1 }}>Участник</span>
@@ -300,8 +300,8 @@ export function RatingPage({ viewer }: { viewer: User }) {
                             }
                             style={{ ...input, width: 64, marginBottom: 0 }}
                             type="number"
-                            min={0}
-                            max={5}
+                            min={-10}
+                            max={10}
                             value={r[key]}
                             onChange={(e) => setRow(u.id, { [key]: e.target.value })}
                           />

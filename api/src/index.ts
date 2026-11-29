@@ -5671,7 +5671,9 @@ const DEFAULT_WEIGHTS: RatingWeights = {
 
 function ratingScore(entry: { attendance: string; activity: number; help: number; rules: number; communication: number }, w: RatingWeights): number {
   const att = entry.attendance === "late" ? w.late : entry.attendance === "excused" ? w.excused : entry.attendance === "absent" ? w.absent : w.present;
-  return att + entry.activity * w.activity + entry.help * w.help + entry.rules * w.rules + entry.communication * w.communication;
+  const score = att + entry.activity * w.activity + entry.help * w.help + entry.rules * w.rules + entry.communication * w.communication;
+  // Максимум за одно событие — 10 баллов, отрицательные значения разрешены
+  return Math.min(10, Math.round(score * 10) / 10);
 }
 
 function ratingRange(mode: string, year: number, month: number, quarter: number): { from: string; to: string; startMonth: number; endMonth: number } {
@@ -5913,7 +5915,7 @@ async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
     const userId = Number(entry.user_id);
     if (!Number.isInteger(userId) || userId <= 0) continue;
     const attendance = attendanceOk.includes(String(entry.attendance)) ? String(entry.attendance) : "present";
-    const num = (v: unknown) => Math.max(0, Math.min(5, Number(v) || 0));
+    const num = (v: unknown) => Math.max(-10, Math.min(10, Number(v) || 0));
     await env.DB.prepare(
       `INSERT OR REPLACE INTO rating_entries (event_id, user_id, attendance, activity, help, rules, communication)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
