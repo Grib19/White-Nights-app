@@ -6000,7 +6000,11 @@ async function listTreasury(request: Request, env: Env): Promise<Response> {
     if (row.type === "income") income += row.amount;
     else if (row.type === "expense") expense += row.amount;
     else if (row.type === "debt") debt += row.amount;
-    else if (row.type === "paid") paid += row.amount;
+    else if (row.type === "paid") {
+      paid += row.amount;
+      // Отданные долги считаются расходом
+      expense += row.amount;
+    }
   }
   return json({ ops: rows, income, expense, balance: income - expense, debt, paid, owed: debt - paid });
 }

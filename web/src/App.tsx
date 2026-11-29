@@ -471,7 +471,9 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const monthKey = `${trYear}-${String(trMonth).padStart(2, "0")}`;
   const monthOps = (treasury?.ops ?? []).filter((o) => o.date.startsWith(monthKey));
   const mIncome = monthOps.filter((o) => o.type === "income").reduce((sum, o) => sum + o.amount, 0);
-  const mExpense = monthOps.filter((o) => o.type === "expense").reduce((sum, o) => sum + o.amount, 0);
+  const mExpense = monthOps
+    .filter((o) => o.type === "expense" || o.type === "paid")
+    .reduce((sum, o) => sum + o.amount, 0);
   const mBalance = mIncome - mExpense;
   const mDebt = monthOps.filter((o) => o.type === "debt").reduce((sum, o) => sum + o.amount, 0);
   const mPaid = monthOps.filter((o) => o.type === "paid").reduce((sum, o) => sum + o.amount, 0);
