@@ -198,7 +198,6 @@ export function RatingPage({ viewer }: { viewer: User }) {
       {data && (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
-            <Card title="Баллы за период" value={String(data.total)} />
             <Card title="Событий" value={String(data.events)} />
             <Card title="Посещаемость" value={`${data.attendance_pct}%`} />
             <Card
