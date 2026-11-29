@@ -208,6 +208,20 @@ async function register(request: Request, env: Env): Promise<Response> {
     .bind(birthDate, email)
     .run();
 
+  // Новая заявка: push-уведомление всему комсоставу
+  try {
+    const committeeIds = (
+      await env.DB.prepare(
+        `SELECT id FROM users WHERE status = 'approved' AND role IN (${COMMITTEE.map(() => "?").join(",")})`,
+      )
+        .bind(...COMMITTEE)
+        .all<{ id: number }>()
+    ).results.map((r) => r.id);
+    if (committeeIds.length) await notifyUsers(env, committeeIds);
+  } catch (e) {
+    console.error("Push register", e);
+  }
+
   return json({ status: "pending", message: "Регистрация отправлена комсоставу на подтверждение" }, 201);
 }
 
@@ -4349,6 +4363,13 @@ async function committeeActor(request: Request, env: Env): Promise<UserRow | nul
   return (await allowed(env, user, "users_approve")) ? user : null;
 }
 
+async function committeeBadge(request: Request, env: Env): Promise<Response> {
+  const me = await committeeActor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'pending'").first<{ n: number }>();
+  return json({ pending: row?.n ?? 0 });
+}
+
 async function committeeUsers(request: Request, env: Env): Promise<Response> {
   const me = await committeeActor(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
@@ -4615,6 +4636,7 @@ export default {
         return await adminResetPassword(request, env, targetId);
       }
 
+      if (method === "GET" && path === "/api/committee/badge") return await committeeBadge(request, env);
       if (method === "GET" && path === "/api/committee/users") return await committeeUsers(request, env);
       const committeeUserMatch = path.match(/^\/api\/committee\/users\/(\d+)\/(role|status|password)$/);
       if (committeeUserMatch && method === "POST") {

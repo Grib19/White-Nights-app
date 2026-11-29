@@ -27,6 +27,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   // Значок «Задачи» в меню: сколько открытых задач ждут пользователя
   const [taskOpen, setTaskOpen] = useState(0);
+  // Значок «Комсостав» в меню: сколько заявок ждут подтверждения
+  const [pendingCount, setPendingCount] = useState(0);
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
@@ -47,10 +49,24 @@ export function App() {
     }
   }
 
+  async function refreshPending() {
+    if (!isCommittee) return;
+    try {
+      const { status, data } = await request("/api/committee/badge");
+      if (status === 200) setPendingCount(data.pending ?? 0);
+    } catch {
+      // Нет связи: значок просто не обновится
+    }
+  }
+
   useEffect(() => {
     if (!user) return;
     refreshBadge();
-    const id = window.setInterval(refreshBadge, 60000);
+    refreshPending();
+    const id = window.setInterval(() => {
+      refreshBadge();
+      refreshPending();
+    }, 60000);
     return () => window.clearInterval(id);
   }, [user, tab]);
 
@@ -155,6 +171,11 @@ export function App() {
                       {taskOpen}
                     </span>
                   )}
+                  {key === "committee" && pendingCount > 0 && (
+                    <span style={{ background: colors.yellow, color: colors.navy, borderRadius: 999, padding: "0 7px", fontSize: 12, fontWeight: "bold" }}>
+                      {pendingCount}
+                    </span>
+                  )}
                 </span>
               </button>
             ))}
@@ -169,7 +190,7 @@ export function App() {
             {tab === "gallery" && <GalleryPage viewer={user} />}
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
-            {tab === "committee" && isCommittee && <CommitteePage />}
+            {tab === "committee" && isCommittee && <CommitteePage onChanged={refreshPending} />}
             {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
         </div>
@@ -216,9 +237,10 @@ export function App() {
 }
 
 // Список заявок на подтверждение (только для комсостава)
-function CommitteePage() {
+function CommitteePage({ onChanged }: { onChanged: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
+  const [tab, setTab] = useState<"pending" | "users" | "important">("pending");
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -232,21 +254,42 @@ function CommitteePage() {
 
   async function decide(id: number, action: "approve" | "reject", role = "candidate") {
     const { status, data } = await request(`/api/admin/users/${id}/${action}`, "POST", { role });
-    if (status === 200) await load();
-    else setMessage(data.error ?? "Не удалось выполнить действие");
+    if (status === 200) {
+      await load();
+      onChanged();
+    } else setMessage(data.error ?? "Не удалось выполнить действие");
   }
+
+  const tabs: [typeof tab, string][] = [
+    ["pending", `Новые заявки (${pending.length})`],
+    ["users", "Участники и роли"],
+    ["important", "Право писать в «Важное»"],
+  ];
 
   return (
     <section>
-      <h2>Ждут подтверждения ({pending.length})</h2>
-      {pending.length === 0 && <p>Новых заявок нет.</p>}
-      {pending.map((p) => (
-        <PendingCard key={p.id} user={p} onDecide={decide} />
-      ))}
-      {message && <p>{message}</p>}
-      <ImportantAccess />
-      <h3>Участники и роли</h3>
-      <UsersPanel />
+      <h2 style={{ marginTop: 0 }}>Комсостав</h2>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+        {tabs.map(([key, label]) => (
+          <button key={key} type="button" style={tabButton(tab === key)} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "pending" && (
+        <>
+          <h3 style={{ marginTop: 0 }}>Ждут подтверждения ({pending.length})</h3>
+          {pending.length === 0 && <p>Новых заявок нет.</p>}
+          {pending.map((p) => (
+            <PendingCard key={p.id} user={p} onDecide={decide} />
+          ))}
+          {message && <p>{message}</p>}
+        </>
+      )}
+
+      {tab === "users" && <UsersPanel />}
+      {tab === "important" && <ImportantAccess />}
     </section>
   );
 }
