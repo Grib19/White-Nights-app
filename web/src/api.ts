@@ -10,6 +10,7 @@ export interface User {
   status: string;
   created_at: string;
   is_admin?: boolean;
+  permissions?: Record<string, boolean>;
 }
 
 export const ROLES = [

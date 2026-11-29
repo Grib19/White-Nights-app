@@ -775,12 +775,15 @@ function TaskForm({
   onSaved: () => void;
   onCancel: () => void;
 }) {
+  const canAssignOthers = committee || viewer.permissions?.tasks_assign_others === true;
+  const canAssignAll = committee || viewer.permissions?.tasks_assign_all === true;
+
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [dueDate, setDueDate] = useState(initial?.due_date ?? defaultDue ?? "");
   const [importance, setImportance] = useState(initial?.importance ?? 3);
   const [assignee, setAssignee] = useState<string>(
-    initial ? (initial.for_all === 1 ? "all" : String(initial.assignee_id)) : committee ? "one" : String(viewer.id),
+    initial ? (initial.for_all === 1 ? "all" : String(initial.assignee_id)) : canAssignOthers ? "one" : String(viewer.id),
   );
   // Кому поставить отдельные задачи (комсостав, при создании)
   const [assignees, setAssignees] = useState<number[]>([viewer.id]);
@@ -865,9 +868,11 @@ function TaskForm({
       payload.assignee_id = Number(chatAssignee);
       payload.chat_id = pickedAdminChat.id;
     }
-    if (committee) {
+    if (committee || canAssignOthers) {
       // Исполнителя меняют галочки «Исполняет»; при правке оставляем текущего, чтобы не сбросить его на себя
       payload.assignee_id = assignee === "all" ? "all" : initial ? String(initial.assignee_id) : viewer.id;
+    }
+    if (committee) {
       payload.needs_confirm = needsConfirm;
       payload.confirm_condition = needsConfirm ? confirmCondition.trim() : "";
     }
@@ -882,7 +887,7 @@ function TaskForm({
     setErr("");
     try {
       // Комсостав и «отдельным участникам»: по задаче каждому выбранному
-      if (!initial && committee && assignee !== "all") {
+      if (!initial && canAssignOthers && assignee !== "all") {
         const targets = assignees.length ? assignees : [viewer.id];
         for (const uid of targets) {
           const single = { ...payload, assignee_id: uid };
@@ -941,18 +946,18 @@ function TaskForm({
         <div style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
           Важность <Stars value={importance} onChange={setImportance} />
         </div>
-        {(committee || !pickedAdminChat) && (
+        {(committee || canAssignOthers || !pickedAdminChat) && (
           <label style={{ display: "block" }}>
             Исполнитель
             <select
               style={input}
               value={committee ? (assignee === "all" ? "all" : assignee === "one" ? "one" : assignee) : String(viewer.id)}
               onChange={(e) => setAssignee(e.target.value)}
-              disabled={!committee}
+              disabled={!committee && !(canAssignOthers && !initial)}
             >
-              {!committee && <option value={String(viewer.id)}>Я</option>}
-              {committee && !initial && <option value="one">Отдельным участникам</option>}
-              {committee && !initial && <option value="all">Весь отряд</option>}
+              {!canAssignOthers && <option value={String(viewer.id)}>Я</option>}
+              {canAssignOthers && !initial && <option value="one">Отдельным участникам</option>}
+              {canAssignAll && !initial && <option value="all">Весь отряд</option>}
               {committee && initial && (
                 <option value={initial.for_all === 1 ? "all" : String(initial.assignee_id)}>
                   {initial.for_all === 1 ? "Весь отряд" : initial.assignee_name}
@@ -961,12 +966,12 @@ function TaskForm({
             </select>
           </label>
         )}
-        {committee && !initial && assignee !== "all" && (
+        {canAssignOthers && !initial && assignee !== "all" && (
           <div style={{ marginBottom: 12, fontSize: 14, color: "#5F7385" }}>
             Отметьте, кому поставить задачу. Каждому создастся отдельная задача. Если никого не отметить — задача вам.
           </div>
         )}
-        {committee && !initial && assignee !== "all" && (
+        {canAssignOthers && !initial && assignee !== "all" && (
           <fieldset style={{ border: "none", padding: 0, margin: "0 0 12px" }}>
             <legend style={{ padding: 0 }}>Кому поставить задачу</legend>
             {people.map((p) => (

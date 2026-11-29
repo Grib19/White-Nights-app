@@ -261,7 +261,7 @@ async function login(request: Request, env: Env): Promise<Response> {
     .bind(await sha256Hex(token), row.id, expires)
     .run();
 
-  return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row) } });
+  return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row), permissions: await userPermissions(env, row) } });
 }
 
 async function logout(request: Request, env: Env): Promise<Response> {
@@ -278,7 +278,14 @@ async function logout(request: Request, env: Env): Promise<Response> {
 async function me(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
-  return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user) } });
+  return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user), permissions: await userPermissions(env, user) } });
+}
+
+// Карта разрешений роли: клиент показывает только доступные действия
+async function userPermissions(env: Env, user: UserRow): Promise<Record<string, boolean>> {
+  const out: Record<string, boolean> = {};
+  for (const feature of FEATURES) out[feature.id] = await allowed(env, user, feature.id);
+  return out;
 }
 
 async function listPending(request: Request, env: Env): Promise<Response> {
@@ -3093,7 +3100,7 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   const title = str(body.title, TASK_TITLE_MAX);
   if (!title) return json({ error: "Укажите название задачи" }, 400);
   const forAll = body.assignee_id === "all";
-  if (forAll && !(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Задачу всему отряду ставит комсостав" }, 403);
+  if (forAll && !(await allowed(env, user, "tasks_assign_all"))) return json({ error: "Задачу всему отряду ставит комсостав" }, 403);
   let assigneeId = forAll || body.assignee_id === undefined ? user.id : Number(body.assignee_id);
   if (!Number.isInteger(assigneeId) || assigneeId <= 0) return json({ error: "Неверный исполнитель" }, 400);
   // Другим участникам задачу ставит комсостав или админ группы, в которой состоит исполнитель
@@ -4188,6 +4195,7 @@ type FeatureId =
   | "chats_delete_others"
   | "chats_manage_general"
   | "tasks_assign_others"
+  | "tasks_assign_all"
   | "tasks_confirm";
 
 interface FeatureDef {
@@ -4263,8 +4271,13 @@ const FEATURES: FeatureDef[] = [
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
+    id: "tasks_assign_all",
+    title: "Ставить задачи всему отряду",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
+  },
+  {
     id: "tasks_assign_others",
-    title: "Ставить задачи другим и всему отряду",
+    title: "Назначать задачи другим участникам",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
