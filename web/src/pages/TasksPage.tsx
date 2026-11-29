@@ -1,6 +1,6 @@
 import { CSSProperties, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { COMMITTEE_ROLES, User, downloadAttachment, request, uploadAttachment } from "../api";
-import { askAlert } from "../PromptDialog";
+import { askAlert, askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 const MAX_FILE = 20 * 1024 * 1024;
@@ -563,7 +563,7 @@ function TaskDetail({
   }
 
   async function remove() {
-    if (!window.confirm("Удалить задачу? Комментарии и файл тоже удалятся.")) return;
+    if (!await askConfirm("Удалить задачу? Комментарии и файл тоже удалятся.")) return;
     const { status, data } = await request(`/api/tasks/${task.id}`, "DELETE");
     if (status === 200) onDeleted();
     else setErr(data.error ?? "Не удалось удалить");
@@ -1615,7 +1615,7 @@ function CardMeta({ task: t, light }: { task: Task; light?: boolean }) {
 
 // Удаление задачи целиком (из списка, доски или календаря)
 async function removeTask(id: number, onDone: () => void) {
-  if (!window.confirm("Удалить задачу? Комментарии и файл тоже удалятся.")) return;
+  if (!await askConfirm("Удалить задачу? Комментарии и файл тоже удалятся.")) return;
   const { status, data } = await request(`/api/tasks/${id}`, "DELETE");
   if (status === 200) onDone();
   else void askAlert(data.error ?? "Не удалось удалить задачу");
@@ -1861,7 +1861,7 @@ function BoardView({
   }
 
   async function deleteBoard() {
-    if (!window.confirm("Удалить доску? Сами задачи останутся.")) return;
+    if (!await askConfirm("Удалить доску? Сами задачи останутся.")) return;
     const { status, data: d } = await request(`/api/boards/${boardId}`, "DELETE");
     if (status === 200) {
       onChanged();
@@ -2055,9 +2055,9 @@ function BoardView({
                     {
                       label: "Удалить список",
                       danger: true,
-                      onClick: () => {
+                      onClick: async () => {
                         if (
-                          window.confirm(
+                          await askConfirm(
                             `Удалить список «${col.title}» вместе с карточками на доске? Сами задачи останутся.`,
                           )
                         )
@@ -2294,7 +2294,7 @@ function BoardGroupRow({
   }
 
   async function removeCard(id: number) {
-    if (!window.confirm("Убрать задачу с доски? Сама задача останется.")) return;
+    if (!await askConfirm("Убрать задачу с доски? Сама задача останется.")) return;
     const { status, data } = await request(`/api/boards/${board.id}/cards/${id}`, "DELETE");
     if (status === 200) onChanged();
     else void askAlert(data.error ?? "Не удалось убрать задачу");

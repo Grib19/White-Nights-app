@@ -101,3 +101,34 @@ export function askAlert(message: string): Promise<void> {
     );
   });
 }
+
+export function askConfirm(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const close = (value: boolean) => {
+      root.unmount();
+      host.remove();
+      resolve(value);
+    };
+    root.render(
+      <div
+        onClick={() => close(false)}
+        style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 100 }}
+      >
+        <div onClick={(e) => e.stopPropagation()} style={{ ...card, marginBottom: 0, width: "min(440px, 100%)" }}>
+          <div style={{ fontSize: 15 }}>{message}</div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+            <button type="button" style={{ ...tabButton(false), padding: "8px 14px" }} onClick={() => close(false)}>
+              Отмена
+            </button>
+            <button type="button" style={{ ...button, width: "auto", padding: "8px 16px" }} onClick={() => close(true)}>
+              Подтвердить
+            </button>
+          </div>
+        </div>
+      </div>,
+    );
+  });
+}

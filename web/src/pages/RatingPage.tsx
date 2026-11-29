@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, request, roleLabel } from "../api";
+import { askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 interface RatingRow {
@@ -382,8 +383,8 @@ export function RatingPage({ viewer }: { viewer: User }) {
                       <button
                         type="button"
                         style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
-                        onClick={() => {
-                          if (window.confirm(`Удалить событие «${e.title}»?`))
+                        onClick={async () => {
+                          if (await askConfirm(`Удалить событие «${e.title}»?`))
                             request(`/api/rating/events/${e.id}`, "DELETE").then(({ status }) => {
                               if (status === 200) void Promise.all([load(), loadCommittee()]);
                             });

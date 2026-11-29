@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { User, loadGalleryPhoto, request, uploadGalleryPhoto } from "../api";
-import { askAlert, askText } from "../PromptDialog";
+import { askAlert, askText, askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 type Scope = "managers" | "all";
@@ -282,14 +282,14 @@ function AlbumView({
   }
 
   async function removeAlbum() {
-    if (!window.confirm("Удалить альбом вместе со всеми фотографиями?")) return;
+    if (!await askConfirm("Удалить альбом вместе со всеми фотографиями?")) return;
     const { status, data } = await request(`/api/gallery/albums/${albumId}`, "DELETE");
     if (status === 200) onBack();
     else setMessage(data.error ?? "Не удалось удалить альбом");
   }
 
   async function removePhoto(p: Photo) {
-    if (!window.confirm("Удалить это фото?")) return;
+    if (!await askConfirm("Удалить это фото?")) return;
     const { status, data } = await request(`/api/gallery/photos/${p.id}`, "DELETE");
     if (status === 200) {
       setOpened(null);

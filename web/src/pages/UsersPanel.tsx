@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, getToken, request, roleLabel, setToken } from "../api";
-import { askText } from "../PromptDialog";
+import { askText, askConfirm } from "../PromptDialog";
 import { card, colors, input, tabButton } from "../styles";
 
 interface PanelUser {
@@ -95,8 +95,8 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
                 <button
                   type="button"
                   style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }}
-                  onClick={() => {
-                    if (window.confirm(`Заблокировать ${u.full_name}?`)) {
+                  onClick={async () => {
+                    if (await askConfirm(`Заблокировать ${u.full_name}?`)) {
                       void act(`/api/committee/users/${u.id}/status`, { status: "rejected" }, `${u.full_name}: доступ закрыт`);
                     }
                   }}
@@ -137,8 +137,8 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
                 <button
                   type="button"
                   style={{ ...tabButton(false), padding: "6px 10px" }}
-                  onClick={() => {
-                    if (!window.confirm(`Войти как ${u.full_name}? Вы вернётесь кнопкой вверху.`)) return;
+                  onClick={async () => {
+                    if (!await askConfirm(`Войти как ${u.full_name}? Вы вернётесь кнопкой вверху.`)) return;
                     request(`/api/admin/impersonate/${u.id}`, "POST").then(({ status, data }) => {
                       if (status !== 200) {
                         setErr(data.error ?? "Не получилось");
@@ -156,8 +156,8 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               <button
                 type="button"
                 style={{ ...tabButton(false), padding: "6px 10px" }}
-                onClick={() => {
-                  if (window.confirm(`Сбросить пароль ${u.full_name}? Все его сеансы завершатся.`)) {
+                onClick={async () => {
+                  if (await askConfirm(`Сбросить пароль ${u.full_name}? Все его сеансы завершатся.`)) {
                     request(`/api/committee/users/${u.id}/password`, "POST").then(({ status, data }) => {
                       if (status === 200) {
                         setNote(`Новый пароль для ${u.full_name}: ${data.password}`);

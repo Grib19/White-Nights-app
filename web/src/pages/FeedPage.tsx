@@ -1,6 +1,6 @@
 import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import { User, downloadAttachment, loadImage, request, uploadAttachment, uploadFile } from "../api";
-import { askAlert, askText } from "../PromptDialog";
+import { askAlert, askText, askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 // Белое окно поста делаем тёмным
@@ -191,7 +191,7 @@ export function FeedPage({ viewer }: { viewer: User }) {
   }
 
   async function remove(post: Post) {
-    if (!window.confirm("Удалить этот пост?")) return;
+    if (!await askConfirm("Удалить этот пост?")) return;
     const { status, data } = await request(`/api/posts/${post.id}`, "DELETE");
     if (status === 200) await load();
     else setMessage(data.error ?? "Не удалось удалить");
@@ -512,7 +512,7 @@ function CommentsBlock({ postId, onChanged }: { postId: number; onChanged: () =>
   }
 
   async function remove(id: number) {
-    if (!window.confirm("Удалить комментарий?")) return;
+    if (!await askConfirm("Удалить комментарий?")) return;
     const { status, data } = await request(`/api/comments/${id}`, "DELETE");
     if (status === 200) {
       await load();

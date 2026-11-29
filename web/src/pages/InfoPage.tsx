@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Song, User, loadAudio, request, uploadSong } from "../api";
+import { askConfirm } from "../PromptDialog";
 import { button, card, colors, input } from "../styles";
 
 // PDF-файлы документов: лежат в web/public и скачиваются по прямой ссылке
@@ -142,7 +143,7 @@ export function SongsSection({ committee }: { committee: boolean }) {
   }
 
   async function remove(song: Song) {
-    if (!window.confirm(`Удалить песню «${song.title}»?`)) return;
+    if (!await askConfirm(`Удалить песню «${song.title}»?`)) return;
     const { status, data } = await request(`/api/songs/${song.id}`, "DELETE");
     if (status === 200) await load();
     else setMessage(data.error ?? "Не удалось удалить");

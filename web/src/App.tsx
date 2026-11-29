@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { COMMITTEE_ROLES, User, clearImageCache, getToken, request, roleLabel, setToken } from "./api";
+import { askConfirm } from "./PromptDialog";
 import { button, card, colors, input, page, tabButton, tabs } from "./styles";
 import { Logo } from "./Logo";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -667,8 +668,8 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
                   <button
                     type="button"
                     style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
-                    onClick={() => {
-                      if (window.confirm("Удалить операцию?"))
+                    onClick={async () => {
+                      if (await askConfirm("Удалить операцию?"))
                         request(`/api/treasury/${o.id}`, "DELETE").then(({ status }) => {
                           if (status === 200) void loadTreasury();
                         });

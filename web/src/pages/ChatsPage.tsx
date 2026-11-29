@@ -4,6 +4,7 @@ import { CSSProperties, FormEvent, ReactNode, RefObject, useEffect, useRef, useS
 import { enablePush, disablePush } from "../push";
 import * as Ably from "ably";
 import { COMMITTEE_ROLES, User, downloadAttachment, loadAttachmentUrl, loadImage, request, uploadAttachment, uploadFile } from "../api";
+import { askConfirm } from "../PromptDialog";
 import { button, card, colors, input } from "../styles";
 
 // Кнопки в строках и шапке не растягиваются на всю ширину
@@ -2965,7 +2966,7 @@ function CanvasModal({ canvasId, event, onClose, onSend }: { canvasId: number; e
   }
 
   async function clearAll() {
-    if (!window.confirm("Очистить холст? Это нельзя отменить.")) return;
+    if (!await askConfirm("Очистить холст? Это нельзя отменить.")) return;
     const { status, data } = await request(`/api/canvases/${canvasId}/strokes`, "DELETE");
     if (status === 200) setCanvas((prev) => (prev ? { ...prev, strokes: [] } : prev));
     else setErr(data.error ?? "Не удалось очистить холст");
@@ -3659,7 +3660,7 @@ function ChatInfoPanel({
   }
 
   async function leave() {
-    if (!window.confirm("Выйти из группы?")) return;
+    if (!await askConfirm("Выйти из группы?")) return;
     const { status, data } = await request(`/api/chats/${chat.id}/members/me`, "DELETE");
     if (status === 200) onLeft();
     else setErr(data.error ?? "Не удалось выйти");

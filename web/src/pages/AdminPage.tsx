@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, downloadFile, request, roleLabel } from "../api";
-import { askText } from "../PromptDialog";
+import { askText, askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 import { UsersPanel } from "./UsersPanel";
 
@@ -435,8 +435,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
                   <button
                     type="button"
                     style={{ ...tabButton(false), padding: "4px 10px" }}
-                    onClick={() => {
-                      if (window.confirm(`Применить шаблон «${p.name}»?`))
+                    onClick={async () => {
+                      if (await askConfirm(`Применить шаблон «${p.name}»?`))
                         request(`/api/admin/presets/${p.id}/apply`, "POST").then(({ status }) => {
                           if (status === 200) {
                             void load();
@@ -884,8 +884,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
                   <button
                     type="button"
                     style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
-                    onClick={() => {
-                      if (window.confirm(`Удалить «${s.title}»?`))
+                    onClick={async () => {
+                      if (await askConfirm(`Удалить «${s.title}»?`))
                         request(`/api/songs/${s.id}`, "DELETE").then(({ status }) => {
                           if (status === 200) void loadContent();
                         });
@@ -907,8 +907,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 <button
                   type="button"
                   style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
-                  onClick={() => {
-                    if (window.confirm(`Удалить альбом «${a.title}» со всеми фото?`))
+                  onClick={async () => {
+                    if (await askConfirm(`Удалить альбом «${a.title}» со всеми фото?`))
                       request(`/api/gallery/albums/${a.id}`, "DELETE").then(({ status }) => {
                         if (status === 200) void loadContent();
                       });
