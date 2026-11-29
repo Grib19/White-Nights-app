@@ -9,6 +9,7 @@ export interface User {
   role: string;
   status: string;
   created_at: string;
+  is_admin?: boolean;
 }
 
 export const ROLES = [

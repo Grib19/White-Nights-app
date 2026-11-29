@@ -374,7 +374,11 @@ export function ChatsPage({ viewer }: { viewer: User }) {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <b style={{ fontSize: 18 }}>Чаты</b>
             <div style={{ display: "flex", gap: 6 }}>
-              <button style={{ ...inlineButton, padding: "6px 10px", fontSize: 13 }} onClick={() => setShowSettings(true)}>Настройки</button>
+              {viewer.is_admin && (
+          <button style={{ ...inlineButton, padding: "6px 10px", fontSize: 13 }} onClick={() => setShowSettings(true)}>
+            Настройки
+          </button>
+        )}
               <button style={{ ...inlineButton, padding: "6px 10px", fontSize: 13 }} onClick={() => setShowNew(true)}>+ Новый чат</button>
             </div>
           </div>

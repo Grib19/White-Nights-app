@@ -14,6 +14,8 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   // Яндекс Диск (галерея): OAuth-токен приложения
   YANDEX_TOKEN?: string;
+  // Админ-панель: id аккаунта, который её видит
+  ADMIN_USER_ID?: string;
   // Workers AI (расшифровка голосовых), привязка задаётся в wrangler.toml
   AI: Ai;
 }
@@ -238,7 +240,7 @@ async function login(request: Request, env: Env): Promise<Response> {
     .bind(await sha256Hex(token), row.id, expires)
     .run();
 
-  return json({ token, user: publicUser(row) });
+  return json({ token, user: { ...publicUser(row), is_admin: isAdminUser(env, row) } });
 }
 
 async function logout(request: Request, env: Env): Promise<Response> {
@@ -255,12 +257,12 @@ async function logout(request: Request, env: Env): Promise<Response> {
 async function me(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
-  return json({ user: publicUser(user) });
+  return json({ user: { ...publicUser(user), is_admin: isAdminUser(env, user) } });
 }
 
 async function listPending(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
-  if (!user || user.status !== "approved" || !COMMITTEE.includes(user.role)) {
+  if (!user || user.status !== "approved" || !(await allowed(env, user, "users_approve"))) {
     return json({ error: "Нет доступа" }, 403);
   }
   const rows = await env.DB.prepare(
@@ -277,7 +279,7 @@ async function decide(
   action: "approve" | "reject",
 ): Promise<Response> {
   const admin = await currentUser(request, env);
-  if (!admin || admin.status !== "approved" || !COMMITTEE.includes(admin.role)) {
+  if (!admin || admin.status !== "approved" || !(await allowed(env, admin, "users_approve"))) {
     return json({ error: "Нет доступа" }, 403);
   }
 
@@ -543,7 +545,7 @@ async function getFile(request: Request, env: Env, id: string): Promise<Response
 
 // Писать в «Важное» могут комсостав и участники, которым комсостав разрешил
 async function canPostImportant(env: Env, user: UserRow): Promise<boolean> {
-  if (isCommittee(user)) return true;
+  if (await allowed(env, user, "important_posts")) return true;
   const row = await env.DB.prepare("SELECT can_post_important FROM users WHERE id = ?")
     .bind(user.id)
     .first<{ can_post_important: number }>();
@@ -1070,7 +1072,7 @@ async function listSongs(request: Request, env: Env): Promise<Response> {
 
 async function addSong(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
 
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (!ALLOWED_AUDIO.includes(type)) return json({ error: "Можно загружать только аудио: mp3, m4a, wav, ogg" }, 400);
@@ -1113,7 +1115,7 @@ async function getSongAudio(request: Request, env: Env, id: string): Promise<Res
 
 async function deleteSong(request: Request, env: Env, id: string): Promise<Response> {
   const user = await approvedUser(request, env);
-  if (!user || !isCommittee(user)) return json({ error: "Нет доступа" }, 403);
+  if (!user || !(await allowed(env, user, "music_upload"))) return json({ error: "Нет доступа" }, 403);
   const result = await env.DB.prepare("DELETE FROM songs WHERE id = ?").bind(id).run();
   if (result.meta?.changes === 0) return json({ error: "Песня не найдена" }, 404);
   await env.FILES.delete(`song:${id}`);
@@ -3676,7 +3678,6 @@ async function updateChatSettings(request: Request, env: Env, chatId: number): P
 // Альбомы и фотографии. Метаданные в D1, файлы — на Яндекс Диске через REST API,
 // а пока токен не задан — во встроенном хранилище (KV).
 
-const GALLERY_ADMIN_ROLES: Role[] = ["master", "commissar", "commander", "press"];
 const GALLERY_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const GALLERY_MAX_PHOTO = 20 * 1024 * 1024;
 const GALLERY_CAPTION_MAX = 500;
@@ -3684,8 +3685,20 @@ const GALLERY_CAPTION_MAX = 500;
 const YANDEX_API = "https://cloud-api.yandex.net/v1/disk";
 const YANDEX_ROOT = "/Белые Ночи/Галерея";
 
-function canManageGallery(user: UserRow): boolean {
-  return GALLERY_ADMIN_ROLES.includes(user.role);
+async function canCreateAlbum(env: Env, user: UserRow): Promise<boolean> {
+  return allowed(env, user, "album_create");
+}
+
+async function canManageAlbum(env: Env, user: UserRow): Promise<boolean> {
+  return allowed(env, user, "album_manage");
+}
+
+async function canUploadAnywhere(env: Env, user: UserRow): Promise<boolean> {
+  return allowed(env, user, "photo_upload_all");
+}
+
+async function canDeleteOthers(env: Env, user: UserRow): Promise<boolean> {
+  return allowed(env, user, "photo_delete_others");
 }
 
 interface AlbumRow {
@@ -3856,14 +3869,16 @@ async function listAlbums(request: Request, env: Env): Promise<Response> {
         ORDER BY a.id DESC`,
     ).all<AlbumRow>()
   ).results;
-  const manager = canManageGallery(user);
+  const manageAny = await canManageAlbum(env, user);
+  const uploadAny = await canUploadAnywhere(env, user);
+  const createAny = await canCreateAlbum(env, user);
   return json({
     albums: rows.map((r) => ({
       ...r,
-      can_manage: manager || r.created_by === user.id,
-      can_upload: manager || r.created_by === user.id || r.upload_scope === "all",
+      can_manage: manageAny || r.created_by === user.id,
+      can_upload: uploadAny || r.created_by === user.id || r.upload_scope === "all",
     })),
-    can_manage: manager,
+    can_manage: createAny,
     storage: galleryStorage(env),
   });
 }
@@ -3883,7 +3898,7 @@ async function albumRow(env: Env, id: number): Promise<AlbumRow | null> {
 async function createAlbum(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
-  if (!canManageGallery(user)) return json({ error: "Создавать альбомы может комсостав и пресрук" }, 403);
+  if (!(await canCreateAlbum(env, user))) return json({ error: "Создавать альбомы может комсостав и пресрук" }, 403);
   const body = await readJson(request);
   const title = str(body.title, 120);
   if (!title) return json({ error: "Укажите название альбома" }, 400);
@@ -3914,10 +3929,11 @@ async function getAlbum(request: Request, env: Env, id: number): Promise<Respons
       .bind(id)
       .all<PhotoRow>()
   ).results;
-  const manager = canManageGallery(user);
-  const canManageAlbum = manager || album.created_by === user.id;
+  const manageAny = await canManageAlbum(env, user);
+  const uploadAny = await canUploadAnywhere(env, user);
+  const canManageRow = manageAny || album.created_by === user.id;
   return json({
-    album: { ...album, can_manage: canManageAlbum },
+    album: { ...album, can_manage: canManageRow },
     photos: photos.map((p) => ({
       id: p.id,
       caption: p.caption,
@@ -3926,9 +3942,9 @@ async function getAlbum(request: Request, env: Env, id: number): Promise<Respons
       added_by: p.added_by,
       added_by_name: p.added_by_name,
       created_at: p.created_at,
-      can_delete: canManageAlbum || p.added_by === user.id,
+      can_delete: canManageRow || p.added_by === user.id,
     })),
-    can_upload: canManageAlbum || album.upload_scope === "all",
+    can_upload: uploadAny || canManageRow || album.upload_scope === "all",
     storage: galleryStorage(env),
   });
 }
@@ -3938,7 +3954,7 @@ async function updateAlbum(request: Request, env: Env, id: number): Promise<Resp
   if (!user) return json({ error: "Нужен вход" }, 401);
   const album = await albumRow(env, id);
   if (!album) return json({ error: "Альбом не найден" }, 404);
-  if (!(canManageGallery(user) || album.created_by === user.id)) {
+  if (!((await canManageAlbum(env, user)) || album.created_by === user.id)) {
     return json({ error: "Менять альбом может создатель, комсостав и пресрук" }, 403);
   }
   const body = await readJson(request);
@@ -3967,7 +3983,7 @@ async function deleteAlbum(request: Request, env: Env, id: number): Promise<Resp
   if (!user) return json({ error: "Нужен вход" }, 401);
   const album = await albumRow(env, id);
   if (!album) return json({ error: "Альбом не найден" }, 404);
-  if (!(canManageGallery(user) || album.created_by === user.id)) {
+  if (!((await canManageAlbum(env, user)) || album.created_by === user.id)) {
     return json({ error: "Удалить альбом может создатель, комсостав и пресрук" }, 403);
   }
   const photos = (
@@ -3989,8 +4005,8 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   if (!user) return json({ error: "Нужен вход" }, 401);
   const album = await albumRow(env, albumId);
   if (!album) return json({ error: "Альбом не найден" }, 404);
-  const manager = canManageGallery(user);
-  if (!(manager || album.created_by === user.id || album.upload_scope === "all")) {
+  const uploadAny = await canUploadAnywhere(env, user);
+  if (!(uploadAny || album.created_by === user.id || album.upload_scope === "all")) {
     return json({ error: "В этот альбом фото добавляет комсостав и пресрук" }, 403);
   }
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
@@ -4071,7 +4087,7 @@ async function updateAlbumPhoto(request: Request, env: Env, id: number): Promise
   if (!user) return json({ error: "Нужен вход" }, 401);
   const row = await env.DB.prepare("SELECT added_by FROM album_photos WHERE id = ?").bind(id).first<{ added_by: number }>();
   if (!row) return json({ error: "Фото не найдено" }, 404);
-  if (!(canManageGallery(user) || row.added_by === user.id)) {
+  if (!((await canDeleteOthers(env, user)) || row.added_by === user.id)) {
     return json({ error: "Менять подпись может загрузивший, комсостав и пресрук" }, 403);
   }
   const body = await readJson(request);
@@ -4087,7 +4103,7 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
     .bind(id)
     .first<{ album_id: number; drive_file_id: string; added_by: number }>();
   if (!row) return json({ error: "Фото не найдено" }, 404);
-  if (!(canManageGallery(user) || row.added_by === user.id)) {
+  if (!((await canDeleteOthers(env, user)) || row.added_by === user.id)) {
     return json({ error: "Удалить фото может загрузивший, комсостав и пресрук" }, 403);
   }
   await removePhotoFile(env, row.drive_file_id);
@@ -4100,6 +4116,226 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
       .first<{ id: number | null }>();
     await env.DB.prepare("UPDATE albums SET cover_photo_id = ? WHERE id = ?").bind(next?.id ?? null, row.album_id).run();
   }
+  return json({ ok: true });
+}
+
+// ---------- Админ-панель ----------
+// Панель видит только аккаунт, указанный в ADMIN_USER_ID. Права ролей хранятся
+// в role_permissions (0/1) и проверяются на сервере; по умолчанию — как раньше.
+
+type FeatureId =
+  | "important_posts"
+  | "music_upload"
+  | "album_create"
+  | "album_manage"
+  | "photo_upload_all"
+  | "photo_delete_others"
+  | "users_approve";
+
+interface FeatureDef {
+  id: FeatureId;
+  title: string;
+  defaults: Record<Role, number>;
+}
+
+const FEATURES: FeatureDef[] = [
+  {
+    id: "important_posts",
+    title: "Писать в «Важное»",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "music_upload",
+    title: "Добавлять и удалять песни",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+  {
+    id: "album_create",
+    title: "Создавать альбомы",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+  },
+  {
+    id: "album_manage",
+    title: "Менять любые альбомы",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+  },
+  {
+    id: "photo_upload_all",
+    title: "Добавлять фото в любой альбом",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+  },
+  {
+    id: "photo_delete_others",
+    title: "Удалять чужие фото",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1 },
+  },
+  {
+    id: "users_approve",
+    title: "Подтверждать заявки",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0 },
+  },
+];
+
+function isAdminUser(env: Env, user: UserRow): boolean {
+  return Boolean(env.ADMIN_USER_ID) && String(user.id) === env.ADMIN_USER_ID;
+}
+
+// Право роли на функцию: админ может всё, дальше — переопределение из базы или значение по умолчанию
+async function allowed(env: Env, user: UserRow, feature: FeatureId): Promise<boolean> {
+  if (isAdminUser(env, user)) return true;
+  const row = await env.DB.prepare("SELECT allowed FROM role_permissions WHERE role = ? AND feature = ?")
+    .bind(user.role, feature)
+    .first<{ allowed: number }>();
+  if (row) return row.allowed === 1;
+  const def = FEATURES.find((f) => f.id === feature);
+  return (def?.defaults[user.role] ?? 0) === 1;
+}
+
+async function logAdmin(env: Env, userId: number, action: string, details: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO admin_log (user_id, action, details) VALUES (?, ?, ?)")
+    .bind(userId, action, details)
+    .run();
+}
+
+async function adminUser(request: Request, env: Env): Promise<UserRow | null> {
+  const user = await approvedUser(request, env);
+  if (!user || !isAdminUser(env, user)) return null;
+  return user;
+}
+
+async function adminPanel(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+
+  const users = (
+    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id")
+      .all<UserRow>()
+  ).results;
+
+  const overrides = (
+    await env.DB.prepare("SELECT role, feature, allowed FROM role_permissions").all<{
+      role: string;
+      feature: string;
+      allowed: number;
+    }>()
+  ).results;
+
+  const matrix: Record<string, Record<string, number>> = {};
+  for (const role of ROLES) {
+    matrix[role] = {};
+    for (const feature of FEATURES) {
+      const found = overrides.find((o) => o.role === role && o.feature === feature.id);
+      matrix[role][feature.id] = found ? found.allowed : feature.defaults[role];
+    }
+  }
+
+  const count = async (sql: string): Promise<number> => {
+    const row = await env.DB.prepare(sql).first<{ n: number }>();
+    return row?.n ?? 0;
+  };
+  const stats = {
+    users: users.length,
+    approved: users.filter((u) => u.status === "approved").length,
+    pending: users.filter((u) => u.status === "pending").length,
+    posts: await count("SELECT COUNT(*) AS n FROM posts"),
+    comments: await count("SELECT COUNT(*) AS n FROM comments"),
+    messages: await count("SELECT COUNT(*) AS n FROM messages"),
+    tasks: await count("SELECT COUNT(*) AS n FROM tasks"),
+    albums: await count("SELECT COUNT(*) AS n FROM albums"),
+    photos: await count("SELECT COUNT(*) AS n FROM album_photos"),
+    songs: await count("SELECT COUNT(*) AS n FROM songs"),
+  };
+
+  const log = (
+    await env.DB.prepare(
+      `SELECT l.id, l.action, l.details, l.created_at, u.full_name AS user_name
+         FROM admin_log l JOIN users u ON u.id = l.user_id
+        ORDER BY l.id DESC LIMIT 100`,
+    ).all<{ id: number; action: string; details: string; created_at: string; user_name: string }>()
+  ).results;
+
+  return json({
+    users: users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      phone: u.phone,
+      full_name: u.full_name,
+      role: u.role,
+      status: u.status,
+      created_at: u.created_at,
+      is_admin: isAdminUser(env, u),
+    })),
+    roles: ROLES,
+    features: FEATURES.map((f) => ({ id: f.id, title: f.title })),
+    matrix,
+    stats,
+    log,
+    settings: {
+      admin_user_id: env.ADMIN_USER_ID ?? "",
+      storage: galleryStorage(env),
+      push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+      api: "white-nights-api",
+    },
+  });
+}
+
+async function adminSetRole(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const role = typeof body.role === "string" ? (body.role as Role) : null;
+  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
+  const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string; role: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, id).run();
+  await logAdmin(env, me.id, "role", `${target.full_name}: ${target.role} → ${role}`);
+  return json({ ok: true });
+}
+
+async function adminSetStatus(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const status = body.status === "approved" ? "approved" : body.status === "rejected" ? "rejected" : null;
+  if (!status) return json({ error: "Неверный статус" }, 400);
+  if (id === me.id && status === "rejected") return json({ error: "Нельзя заблокировать самого себя" }, 400);
+  const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  await env.DB.prepare("UPDATE users SET status = ? WHERE id = ?").bind(status, id).run();
+  await logAdmin(env, me.id, "status", `${target.full_name}: ${status}`);
+  return json({ ok: true });
+}
+
+// Сброс пароля: новый пароль показываем один раз
+async function adminResetPassword(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const target = await env.DB.prepare("SELECT id, full_name FROM users WHERE id = ?").bind(id).first<{ id: number; full_name: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  const password = randomToken(9);
+  const { hash, salt } = await hashPassword(password);
+  await env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, id).run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  await logAdmin(env, me.id, "password", `${target.full_name}: пароль сброшен`);
+  return json({ ok: true, password });
+}
+
+async function adminSetPermission(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const role = typeof body.role === "string" ? (body.role as Role) : null;
+  const feature = typeof body.feature === "string" ? body.feature : "";
+  if (!role || !ROLES.includes(role)) return json({ error: "Неизвестная роль" }, 400);
+  if (!FEATURES.some((f) => f.id === feature)) return json({ error: "Неизвестная функция" }, 400);
+  const allow = body.allowed === true || body.allowed === 1 ? 1 : 0;
+  await env.DB.prepare(
+    `INSERT INTO role_permissions (role, feature, allowed) VALUES (?, ?, ?)
+     ON CONFLICT(role, feature) DO UPDATE SET allowed = excluded.allowed`,
+  )
+    .bind(role, feature, allow)
+    .run();
+  await logAdmin(env, me.id, "permission", `${role} / ${feature} = ${allow}`);
   return json({ ok: true });
 }
 
@@ -4281,6 +4517,16 @@ export default {
       if (galleryPhotoMatch && method === "GET") return await getAlbumPhoto(request, env, Number(galleryPhotoMatch[1]));
       if (galleryPhotoMatch && method === "PUT") return await updateAlbumPhoto(request, env, Number(galleryPhotoMatch[1]));
       if (galleryPhotoMatch && method === "DELETE") return await deleteAlbumPhoto(request, env, Number(galleryPhotoMatch[1]));
+
+      if (method === "GET" && path === "/api/admin/panel") return await adminPanel(request, env);
+      if (method === "PUT" && path === "/api/admin/permissions") return await adminSetPermission(request, env);
+      const adminUserMatch = path.match(/^\/api\/admin\/users\/(\d+)\/(role|status|password)$/);
+      if (adminUserMatch && method === "POST") {
+        const targetId = Number(adminUserMatch[1]);
+        if (adminUserMatch[2] === "role") return await adminSetRole(request, env, targetId);
+        if (adminUserMatch[2] === "status") return await adminSetStatus(request, env, targetId);
+        return await adminResetPassword(request, env, targetId);
+      }
 
       return json({ error: "Не найдено" }, 404);
     } catch (err) {

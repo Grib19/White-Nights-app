@@ -10,10 +10,11 @@ import { FeedPage } from "./pages/FeedPage";
 import { ChatsPage } from "./pages/ChatsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { GalleryPage } from "./pages/GalleryPage";
+import { AdminPage } from "./pages/AdminPage";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
-type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee";
+type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin";
 
 type Pending = User;
 
@@ -25,6 +26,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   // Значок «Задачи» в меню: сколько открытых задач ждут пользователя
   const [taskOpen, setTaskOpen] = useState(0);
+  // Админ-панель открывается в отдельном окне со ссылкой ?admin=1
+  const adminMode = !!user?.is_admin && new URLSearchParams(window.location.search).get("admin") === "1";
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
@@ -44,6 +47,10 @@ export function App() {
       // Нет связи: значок просто не обновится
     }
   }
+
+  useEffect(() => {
+    if (adminMode) setTab("admin");
+  }, [adminMode]);
 
   useEffect(() => {
     if (!user) return;
@@ -110,6 +117,7 @@ export function App() {
       ["info", "Информация"],
     ];
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
+    if (adminMode) tabList.push(["admin", "Админ-панель"]);
 
     return (
       <main style={page}>
@@ -121,7 +129,19 @@ export function App() {
               <div style={{ fontSize: 13, color: colors.blue }}>{user.full_name} · {roleLabel(user.role)}</div>
             </div>
           </div>
-          <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>Выйти</button>
+          <div style={{ display: "flex", gap: 8 }}>
+            {user.is_admin && (
+              <button
+                onClick={() =>
+                  window.open(`${window.location.origin}${window.location.pathname}?admin=1`, "wn-admin", "width=1280,height=900")
+                }
+                style={{ ...tabButton(false), cursor: "pointer" }}
+              >
+                Панель администратора
+              </button>
+            )}
+            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>Выйти</button>
+          </div>
         </header>
 
         <div style={wide ? { display: "flex", gap: 20, alignItems: "flex-start" } : undefined}>
@@ -167,6 +187,7 @@ export function App() {
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
             {tab === "committee" && isCommittee && <CommitteePage />}
+            {tab === "admin" && adminMode && <AdminPage viewer={user} />}
           </div>
         </div>
       </main>
