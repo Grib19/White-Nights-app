@@ -14,7 +14,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
-type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin";
+type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee";
 
 type Pending = User;
 
@@ -47,10 +47,6 @@ export function App() {
       // Нет связи: значок просто не обновится
     }
   }
-
-  useEffect(() => {
-    if (adminMode) setTab("admin");
-  }, [adminMode]);
 
   useEffect(() => {
     if (!user) return;
@@ -105,6 +101,37 @@ export function App() {
     setUser(null);
   }
 
+  // Отдельная страница панели: открывается своей кнопкой в новом окне
+  if (user && adminMode) {
+    return (
+      <main style={page}>
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Logo height={30} />
+            <div>
+              <b style={{ fontSize: 18 }}>Панель администратора</b>
+              <div style={{ fontSize: 13, color: colors.blue }}>
+                {user.full_name} · {roleLabel(user.role)}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <a
+              href={window.location.pathname}
+              style={{ ...tabButton(false), cursor: "pointer", textDecoration: "none", display: "inline-block" }}
+            >
+              Открыть сайт
+            </a>
+            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>
+              Выйти
+            </button>
+          </div>
+        </header>
+        <AdminPage viewer={user} />
+      </main>
+    );
+  }
+
   if (user) {
     const tabList: [Tab, string][] = [
       ["feed", "Лента"],
@@ -117,7 +144,6 @@ export function App() {
       ["info", "Информация"],
     ];
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
-    if (adminMode) tabList.push(["admin", "Админ-панель"]);
 
     return (
       <main style={page}>
@@ -187,7 +213,6 @@ export function App() {
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
             {tab === "committee" && isCommittee && <CommitteePage />}
-            {tab === "admin" && adminMode && <AdminPage viewer={user} />}
           </div>
         </div>
       </main>
