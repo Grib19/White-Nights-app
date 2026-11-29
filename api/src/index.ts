@@ -5801,6 +5801,98 @@ async function getRating(request: Request, env: Env): Promise<Response> {
   });
 }
 
+async function getRatingUser(request: Request, env: Env, userId: number): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const url = new URL(request.url);
+  const mode = url.searchParams.get("mode") === "quarter" ? "quarter" : url.searchParams.get("mode") === "year" ? "year" : "month";
+  const year = Number(url.searchParams.get("year")) || new Date().getFullYear();
+  const month = Number(url.searchParams.get("month")) || new Date().getMonth() + 1;
+  const quarter = Number(url.searchParams.get("quarter")) || 1;
+  const range = ratingRange(mode, year, month, quarter);
+  const weights = await ratingWeights(env);
+
+  const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ? AND status = 'approved'")
+    .bind(userId)
+    .first<{ id: number; full_name: string; role: string }>();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+
+  const rows = (
+    await env.DB.prepare(
+      `SELECT ev.date, ev.title, e.attendance, e.activity, e.help, e.rules, e.communication
+         FROM rating_entries e JOIN rating_events ev ON ev.id = e.event_id
+        WHERE e.user_id = ? AND ev.date BETWEEN ? AND ?
+        ORDER BY ev.date DESC`,
+    )
+      .bind(userId, range.from, range.to)
+      .all<{ date: string; title: string; attendance: string; activity: number; help: number; rules: number; communication: number }>()
+  ).results;
+
+  const monthly = Array.from({ length: 12 }, () => 0);
+  const counts = { present: 0, late: 0, excused: 0, absent: 0 };
+  const sums = { activity: 0, help: 0, rules: 0, communication: 0 };
+  let total = 0;
+  const list = rows.map((row) => {
+    const points = ratingScore(row, weights);
+    total += points;
+    const m = Number(row.date.slice(5, 7)) - 1;
+    if (m >= 0 && m < 12) monthly[m] += points;
+    if (row.attendance === "late") counts.late++;
+    else if (row.attendance === "excused") counts.excused++;
+    else if (row.attendance === "absent") counts.absent++;
+    else counts.present++;
+    sums.activity += row.activity;
+    sums.help += row.help;
+    sums.rules += row.rules;
+    sums.communication += row.communication;
+    return {
+      date: row.date,
+      title: row.title,
+      attendance: row.attendance,
+      activity: row.activity,
+      help: row.help,
+      rules: row.rules,
+      communication: row.communication,
+      points: Math.round(points * 10) / 10,
+    };
+  });
+
+  const all = (
+    await env.DB.prepare(
+      `SELECT e.user_id, e.attendance, e.activity, e.help, e.rules, e.communication
+         FROM rating_entries e JOIN rating_events ev ON ev.id = e.event_id
+        WHERE ev.date BETWEEN ? AND ?`,
+    )
+      .bind(range.from, range.to)
+      .all<{ user_id: number; attendance: string; activity: number; help: number; rules: number; communication: number }>()
+  ).results;
+  const totals = new Map<number, number>();
+  for (const row of all) totals.set(row.user_id, (totals.get(row.user_id) ?? 0) + ratingScore(row, weights));
+  const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  const rank = sorted.findIndex(([id]) => id === userId) + 1;
+  const attended = rows.filter((r) => r.attendance !== "absent").length;
+
+  return json({
+    user: { id: target.id, name: target.full_name, role: target.role },
+    mode,
+    year,
+    month,
+    quarter,
+    from: range.from,
+    to: range.to,
+    weights,
+    total: Math.round(total * 10) / 10,
+    events: rows.length,
+    rank,
+    participants: sorted.length,
+    attendance_pct: rows.length ? Math.round((attended / rows.length) * 100) : 0,
+    counts,
+    sums,
+    monthly: monthly.map((v) => Math.round(v * 10) / 10),
+    list,
+  });
+}
+
 async function saveRatingWeights(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user || !isAdminUser(env, user)) return json({ error: "Нет доступа" }, 403);
@@ -6218,6 +6310,8 @@ export default {
       if (method === "GET" && path === "/api/admin/releases") return await adminReleases(request, env);
       if (method === "GET" && path === "/api/rating") return await getRating(request, env);
       if (method === "PUT" && path === "/api/rating/weights") return await saveRatingWeights(request, env);
+      const ratingUserMatch = path.match(/^\/api\/rating\/user\/(\d+)$/);
+      if (method === "GET" && ratingUserMatch) return await getRatingUser(request, env, Number(ratingUserMatch[1]));
       if (method === "GET" && path === "/api/rating/events") return await listRatingEvents(request, env);
       if (method === "POST" && path === "/api/rating/events") return await saveRatingEvent(request, env);
       const ratingEventMatch = path.match(/^\/api\/rating\/events\/(\d+)$/);

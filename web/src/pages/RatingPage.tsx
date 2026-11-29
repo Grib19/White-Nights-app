@@ -30,6 +30,22 @@ interface RatingData {
   monthly: number[];
 }
 
+interface PersonData {
+  user: { id: number; name: string; role: string };
+  from: string;
+  to: string;
+  total: number;
+  events: number;
+  rank: number;
+  participants: number;
+  attendance_pct: number;
+  counts: { present: number; late: number; excused: number; absent: number };
+  sums: { activity: number; help: number; rules: number; communication: number };
+  weights: Record<string, number>;
+  monthly: number[];
+  list: { date: string; title: string; attendance: string; activity: number; help: number; rules: number; communication: number; points: number }[];
+}
+
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const QUARTERS = ["Январь–Апрель", "Май–Август", "Сентябрь–Декабрь"];
 
@@ -63,6 +79,9 @@ export function RatingPage({ viewer }: { viewer: User }) {
 
   const committee = viewer.is_admin || ["master", "commissar", "commander"].includes(viewer.role);
   const [weights, setWeights] = useState<Record<string, string>>({});
+  const [personId, setPersonId] = useState<number | null>(null);
+  const [person, setPerson] = useState<PersonData | null>(null);
+  const [personErr, setPersonErr] = useState("");
 
   async function load() {
     const params = new URLSearchParams({ mode, year: String(year), month: String(month), quarter: String(quarter) });
@@ -92,6 +111,20 @@ export function RatingPage({ viewer }: { viewer: User }) {
   useEffect(() => {
     void loadCommittee();
   }, []);
+
+  useEffect(() => {
+    if (!personId) {
+      setPerson(null);
+      return;
+    }
+    const params = new URLSearchParams({ mode, year: String(year), month: String(month), quarter: String(quarter) });
+    request(`/api/rating/user/${personId}?${params.toString()}`).then(({ status, data: d }) => {
+      if (status === 200) {
+        setPerson(d);
+        setPersonErr("");
+      } else setPersonErr(d.error ?? "Не удалось загрузить");
+    });
+  }, [personId, mode, year, month, quarter]);
 
   function rowOf(id: number) {
     return rows[id] ?? { attendance: "present", activity: "0", help: "0", rules: "0", communication: "0" };
@@ -227,7 +260,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
                 </thead>
                 <tbody>
                   {data.rating.map((r, i) => (
-                    <tr key={r.user_id} style={{ borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                    <tr key={r.user_id} onClick={() => setPersonId(r.user_id)} style={{ borderTop: `1px solid ${colors.field}`, fontSize: 14, cursor: "pointer" }}>
                       <td style={{ padding: 6 }}>{i + 1}</td>
                       <td style={{ padding: 6 }}>
                         {r.name} <span style={{ color: colors.gray, fontSize: 12 }}>{roleLabel(r.role)}</span>
@@ -336,6 +369,105 @@ export function RatingPage({ viewer }: { viewer: User }) {
               </div>
             </div>
           )}
+
+      {personId && (
+        <div
+          onClick={() => setPersonId(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 80 }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ ...card, marginBottom: 0, width: "min(860px, 100%)", maxHeight: "88vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+              <b style={{ fontSize: 18 }}>Статистика участника</b>
+              <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setPersonId(null)}>
+                Закрыть
+              </button>
+            </div>
+            {personErr && <p style={{ color: "#ff8a8a" }}>{personErr}</p>}
+            {!person && !personErr && <p style={{ color: colors.gray }}>Загружаю…</p>}
+            {person && (
+              <>
+                <div style={{ fontSize: 17, marginTop: 4 }}>
+                  {person.user.name} <span style={{ color: colors.gray, fontSize: 13 }}>{roleLabel(person.user.role)}</span>
+                </div>
+                <div style={{ color: colors.gray, fontSize: 13 }}>
+                  {person.from} — {person.to}
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginTop: 10 }}>
+                  <Card title="Баллы" value={String(person.total)} />
+                  <Card title="Место" value={`${person.rank} из ${person.participants}`} />
+                  <Card title="Событий" value={String(person.events)} />
+                  <Card title="Посещаемость" value={`${person.attendance_pct}%`} />
+                </div>
+
+                <div style={{ marginTop: 10 }}>
+                  <b>Баллы по месяцам</b>
+                  <BarChart monthly={person.monthly} max={Math.max(1, ...person.monthly)} />
+                </div>
+
+                <div style={{ marginTop: 8 }}>
+                  <b>Посещение</b>: был {person.counts.present} · опоздал {person.counts.late} · уваж. {person.counts.excused} · не был {person.counts.absent}
+                </div>
+
+                <div style={{ marginTop: 8 }}>
+                  <b>Суммы по критериям</b>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 6, marginTop: 4 }}>
+                    {[
+                      ["Активность в штабе", person.sums.activity, person.weights.activity],
+                      ["Помощь комсоставу", person.sums.help, person.weights.help],
+                      ["Соблюдение правил", person.sums.rules, person.weights.rules],
+                      ["Коммуникация с отрядами", person.sums.communication, person.weights.communication],
+                    ].map(([label, sum, weight]) => (
+                      <div key={String(label)} style={{ fontSize: 13 }}>
+                        {label}: <b>{String(sum)}</b> <span style={{ color: colors.gray }}>× {String(weight)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 10, overflowX: "auto" }}>
+                  <b>События</b>
+                  {person.list.length === 0 && <p style={{ color: colors.gray }}>За этот период событий нет.</p>}
+                  {person.list.length > 0 && (
+                    <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }}>
+                      <thead>
+                        <tr style={{ color: colors.gray, fontSize: 12 }}>
+                          <th style={{ textAlign: "left", padding: 4 }}>Дата</th>
+                          <th style={{ textAlign: "left", padding: 4 }}>Событие</th>
+                          <th style={{ padding: 4 }}>Посещение</th>
+                          <th style={{ padding: 4 }}>Акт.</th>
+                          <th style={{ padding: 4 }}>Пом.</th>
+                          <th style={{ padding: 4 }}>Пр.</th>
+                          <th style={{ padding: 4 }}>Ком.</th>
+                          <th style={{ padding: 4 }}>Баллы</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {person.list.map((e, i) => (
+                          <tr key={i} style={{ borderTop: `1px solid ${colors.field}`, fontSize: 13 }}>
+                            <td style={{ padding: 4 }}>{e.date}</td>
+                            <td style={{ padding: 4 }}>{e.title}</td>
+                            <td style={{ padding: 4, textAlign: "center" }}>
+                              {e.attendance === "present" ? "был" : e.attendance === "late" ? "опоздал" : e.attendance === "excused" ? "уваж." : "не был"}
+                            </td>
+                            <td style={{ padding: 4, textAlign: "center" }}>{e.activity}</td>
+                            <td style={{ padding: 4, textAlign: "center" }}>{e.help}</td>
+                            <td style={{ padding: 4, textAlign: "center" }}>{e.rules}</td>
+                            <td style={{ padding: 4, textAlign: "center" }}>{e.communication}</td>
+                            <td style={{ padding: 4, textAlign: "center" }}>
+                              <b>{e.points}</b>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
           {viewer.is_admin && (
             <div style={{ ...card }}>
