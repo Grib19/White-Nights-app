@@ -4835,13 +4835,66 @@ async function clientError(request: Request, env: Env): Promise<Response> {
 async function adminExportUsers(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
-  const rows = await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id").all<UserRow>();
-  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = await env.DB.prepare(
+    `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at, u.banned_until, u.ban_reason,
+            (SELECT MAX(l.created_at) FROM login_events l WHERE l.user_id = u.id) AS last_login
+       FROM users u ORDER BY u.id`,
+  ).all<{
+    id: number;
+    email: string;
+    phone: string;
+    full_name: string;
+    role: string;
+    status: string;
+    created_at: string;
+    banned_until: string | null;
+    ban_reason: string | null;
+    last_login: string | null;
+  }>();
+
+  const roleTitles: Record<string, string> = {
+    candidate: "Кандидат",
+    fighter: "Боец",
+    master: "Мастер",
+    commissar: "Комиссар",
+    commander: "Командир",
+    press: "Пресрук",
+    ex_commander: "Экс-командир",
+    ex_commissar: "Экс-комиссар",
+    ex_master: "Экс-мастер",
+  };
+  const statusTitles: Record<string, string> = {
+    approved: "Подтверждён",
+    pending: "Ждёт подтверждения",
+    rejected: "Заблокирован",
+  };
+  const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
+
+  const esc = (v: unknown) => {
+    const text = String(v ?? "");
+    return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const header = ["ID", "ФИО", "Почта", "Телефон", "Роль", "Статус", "Регистрация", "Последний вход", "Бан до", "Причина бана"];
   const lines = [
-    "id,email,phone,full_name,role,status,created_at",
-    ...rows.results.map((u) => [u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at].map(esc).join(",")),
+    header.join(";"),
+    ...rows.results.map((u) =>
+      [
+        u.id,
+        u.full_name,
+        u.email,
+        u.phone,
+        roleTitles[u.role] ?? u.role,
+        statusTitles[u.status] ?? u.status,
+        dateText(u.created_at),
+        dateText(u.last_login),
+        dateText(u.banned_until),
+        u.ban_reason ?? "",
+      ]
+        .map(esc)
+        .join(";"),
+    ),
   ];
-  return new Response("\uFEFF" + lines.join("\n"), {
+  return new Response("\uFEFF" + lines.join("\r\n"), {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": 'attachment; filename="users.csv"',
