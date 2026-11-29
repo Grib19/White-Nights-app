@@ -94,6 +94,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [statsData, setStatsData] = useState<StatsPayload | null>(null);
   const [settingsData, setSettingsData] = useState<AdminSettingsData | null>(null);
   const [detail, setDetail] = useState<StatCard | null>(null);
+  const [checkNote, setCheckNote] = useState("");
 
   async function load() {
     try {
@@ -136,26 +137,38 @@ export function AdminPage({ viewer }: { viewer: User }) {
   }
 
   async function checkYandex() {
-    setNote("Проверяю Яндекс Диск…");
-    const { status, data: d } = await request("/api/admin/settings/check-yandex", "POST");
-    if (status === 200) setNote(`Яндекс Диск отвечает. Занято ${formatBytes(d.used)} из ${formatBytes(d.total)}.`);
-    else setNote(d.error ?? "Диск не ответил");
+    setCheckNote("Проверяю Яндекс Диск…");
+    try {
+      const { status, data: d } = await request("/api/admin/settings/check-yandex", "POST");
+      if (status === 200) setCheckNote(`Яндекс Диск отвечает. Занято ${formatBytes(d.used)} из ${formatBytes(d.total)}.`);
+      else setCheckNote(d.error ?? "Диск не ответил");
+    } catch {
+      setCheckNote("Не удалось связаться с сервером");
+    }
   }
 
   async function recalcStorage() {
-    setNote("Пересчитываю хранилище…");
-    const { status, data: d } = await request("/api/admin/settings/recalc-storage", "POST");
-    if (status === 200) {
-      setNote(`Пересчитано: файлов ${d.files}, занято ${formatBytes(d.bytes)}.`);
-      await loadSettings();
-    } else setNote(d.error ?? "Не получилось пересчитать");
+    setCheckNote("Пересчитываю хранилище…");
+    try {
+      const { status, data: d } = await request("/api/admin/settings/recalc-storage", "POST");
+      if (status === 200) {
+        setCheckNote(`Пересчитано: файлов ${d.files}, занято ${formatBytes(d.bytes)}.`);
+        await loadSettings();
+      } else setCheckNote(d.error ?? "Не получилось пересчитать");
+    } catch {
+      setCheckNote("Не удалось связаться с сервером");
+    }
   }
 
   async function checkDb() {
-    setNote("Проверяю базу…");
-    const { status, data: d } = await request("/api/admin/settings/check-db", "POST");
-    if (status === 200) setNote(`База отвечает за ${d.ms} мс, пользователей: ${d.users}.`);
-    else setNote(d.error ?? "База не ответила");
+    setCheckNote("Проверяю базу…");
+    try {
+      const { status, data: d } = await request("/api/admin/settings/check-db", "POST");
+      if (status === 200) setCheckNote(`База отвечает за ${d.ms} мс, пользователей: ${d.users}.`);
+      else setCheckNote(d.error ?? "База не ответила");
+    } catch {
+      setCheckNote("Не удалось связаться с сервером");
+    }
   }
 
   useEffect(() => {
@@ -534,9 +547,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
                 <Row label="Workers AI (расшифровка)" value={`лимит 10 000 нейронов в день · расшифровок сегодня: ${settingsData.counts.aiToday}`} />
                 <Row label="Запросы к API" value="лимит 100 000 в день · точный расход — в панели Cloudflare" />
 
-                <button type="button" style={{ ...button, width: "auto", padding: "8px 14px", marginTop: 8 }} onClick={() => void recalcStorage()}>
-                  Пересчитать хранилище
-                </button>
+
               </div>
 
               <div style={{ ...card }}>
@@ -588,7 +599,11 @@ export function AdminPage({ viewer }: { viewer: User }) {
                   <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void checkDb()}>
                     Проверить базу
                   </button>
+                  <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void recalcStorage()}>
+                    Пересчитать хранилище
+                  </button>
                 </div>
+                {checkNote && <p style={{ color: colors.yellow, marginBottom: 0 }}>{checkNote}</p>}
               </div>
             </>
           )}
