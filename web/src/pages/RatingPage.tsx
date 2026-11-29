@@ -232,7 +232,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
 
           <div style={{ ...card }}>
             <b>Баллы по участникам</b>
-            <PeopleChart rows={data.rating} />
+            <PeopleChart rows={data.rating} onSelect={setPersonId} />
           </div>
 
           <div style={{ ...card, overflowX: "auto" }}>
@@ -545,7 +545,7 @@ function BarChart({ monthly, max }: { monthly: number[]; max: number }) {
 }
 
 // Вертикальный график: столбик на каждого участника, имена под столбиками
-function PeopleChart({ rows }: { rows: RatingRow[] }) {
+function PeopleChart({ rows, onSelect }: { rows: RatingRow[]; onSelect?: (id: number) => void }) {
   if (rows.length === 0) return <p style={{ color: colors.gray }}>Пока нет данных за период.</p>;
   const maxPos = Math.max(0, ...rows.map((r) => r.points));
   const maxNeg = Math.max(0, ...rows.map((r) => -r.points));
@@ -591,11 +591,21 @@ function PeopleChart({ rows }: { rows: RatingRow[] }) {
                 fill="#94a3b8"
                 textAnchor="end"
                 transform={`rotate(-30 ${x + bw / 2} ${zeroY + 14})`}
+                style={{ cursor: "pointer" }}
+                onClick={() => onSelect?.(r.user_id)}
               >
                 {r.name}
               </text>
             ) : (
-              <text x={x + bw / 2} y={zeroY + 14} fontSize="9" fill="#94a3b8" textAnchor="middle">
+              <text
+                x={x + bw / 2}
+                y={zeroY + 14}
+                fontSize="9"
+                fill="#94a3b8"
+                textAnchor="middle"
+                style={{ cursor: "pointer" }}
+                onClick={() => onSelect?.(r.user_id)}
+              >
                 {r.name.length > 14 ? r.name.slice(0, 13) + "…" : r.name}
               </text>
             )}
