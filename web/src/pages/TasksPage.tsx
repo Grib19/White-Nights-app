@@ -780,8 +780,10 @@ function TaskForm({
   const [dueDate, setDueDate] = useState(initial?.due_date ?? defaultDue ?? "");
   const [importance, setImportance] = useState(initial?.importance ?? 3);
   const [assignee, setAssignee] = useState<string>(
-    initial ? (initial.for_all === 1 ? "all" : String(initial.assignee_id)) : String(viewer.id),
+    initial ? (initial.for_all === 1 ? "all" : String(initial.assignee_id)) : committee ? "one" : String(viewer.id),
   );
+  // Кому поставить отдельные задачи (комсостав, при создании)
+  const [assignees, setAssignees] = useState<number[]>([viewer.id]);
   const [needsConfirm, setNeedsConfirm] = useState(initial?.needs_confirm === 1);
   // Подпункты при создании; у уже созданной задачи подпункты правятся в карточке
   const [subs, setSubs] = useState<string[]>([]);
@@ -873,12 +875,32 @@ function TaskForm({
       payload.viewers = Object.entries(viewers).map(([id, d]) => ({
         user_id: Number(id),
         can_edit: d.level === "edit",
-        is_executor: committee && assignee !== "all" && d.exec,
+        is_executor: initial ? committee && assignee !== "all" && d.exec : false,
       }));
     if (attachmentId !== undefined) payload.attachment_id = attachmentId ?? "";
     setBusy(true);
     setErr("");
     try {
+      // Комсостав и «отдельным участникам»: по задаче каждому выбранному
+      if (!initial && committee && assignee !== "all") {
+        const targets = assignees.length ? assignees : [viewer.id];
+        for (const uid of targets) {
+          const single = { ...payload, assignee_id: uid };
+          const { status, data } = await request("/api/tasks", "POST", single);
+          if (status !== 200 && status !== 201) {
+            setErr(data.error ?? "Не удалось создать задачу");
+            return;
+          }
+          if (boardId && columnId && data.task?.id) {
+            await request(`/api/boards/${boardId}/cards`, "POST", {
+              task_id: data.task.id,
+              column_id: Number(columnId),
+            });
+          }
+        }
+        onSaved();
+        return;
+      }
       const { status, data } = initial
         ? await request(`/api/tasks/${initial.id}`, "PUT", payload)
         : await request("/api/tasks", "POST", payload);
@@ -924,20 +946,45 @@ function TaskForm({
             Исполнитель
             <select
               style={input}
-              value={committee ? assignee : String(viewer.id)}
+              value={committee ? (assignee === "all" ? "all" : assignee === "one" ? "one" : assignee) : String(viewer.id)}
               onChange={(e) => setAssignee(e.target.value)}
               disabled={!committee}
             >
-              <option value={String(viewer.id)}>Я</option>
-              {committee && <option value="all">Весь отряд</option>}
+              {!committee && <option value={String(viewer.id)}>Я</option>}
+              {committee && !initial && <option value="one">Отдельным участникам</option>}
+              {committee && !initial && <option value="all">Весь отряд</option>}
+              {committee && initial && (
+                <option value={initial.for_all === 1 ? "all" : String(initial.assignee_id)}>
+                  {initial.for_all === 1 ? "Весь отряд" : initial.assignee_name}
+                </option>
+              )}
             </select>
           </label>
         )}
-        {committee && assignee !== "all" && (
+        {committee && !initial && assignee !== "all" && (
           <div style={{ marginBottom: 12, fontSize: 14, color: "#5F7385" }}>
-            Исполнители — отметьте людей ниже (только из тех, кто видит задачу). Если никого не отметить, исполнитель — вы.
+            Отметьте, кому поставить задачу. Каждому создастся отдельная задача. Если никого не отметить — задача вам.
           </div>
         )}
+        {committee && !initial && assignee !== "all" && (
+          <fieldset style={{ border: "none", padding: 0, margin: "0 0 12px" }}>
+            <legend style={{ padding: 0 }}>Кому поставить задачу</legend>
+            {people.map((p) => (
+              <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={assignees.includes(p.id)}
+                  onChange={(e) =>
+                    setAssignees((cur) => (e.target.checked ? [...cur, p.id] : cur.filter((id) => id !== p.id)))
+                  }
+                />
+                {p.full_name}
+                {p.id === viewer.id ? " (вы)" : ""}
+              </label>
+            ))}
+          </fieldset>
+        )}
+
         {committee && (
           <div style={{ marginBottom: 12 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -990,7 +1037,7 @@ function TaskForm({
                       <option value="edit">Может редактировать</option>
                     </select>
                   )}
-                  {level !== undefined && committee && assignee !== "all" && (
+                  {level !== undefined && committee && initial && assignee !== "all" && (
                     <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <input
                         type="checkbox"
