@@ -480,8 +480,7 @@ function PhotoCard({
         {src ? <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : null}
       </div>
       <div style={{ fontSize: 13, marginTop: 6, overflowWrap: "anywhere" }}>{photo.caption || "Без подписи"}</div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: 4 }}>
-        <span style={{ fontSize: 12, color: colors.gray }}>{photo.added_by_name}</span>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
         {canManage && (
           <button type="button" onClick={onDelete} style={{ background: "none", border: "none", color: "#ff8a8a", cursor: "pointer", fontSize: 13 }}>
             Удалить
