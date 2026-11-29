@@ -547,6 +547,13 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
               </div>
             </div>
           )}
+          {treasury && (
+            <div style={{ marginTop: 12 }}>
+              <b>Доходы и расходы по месяцам</b>
+              <TreasuryChart ops={treasury.ops} />
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
             <input style={{ ...input, width: 150, marginBottom: 0 }} type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
             <select style={{ ...input, width: 130, marginBottom: 0 }} value={trType} onChange={(e) => setTrType(e.target.value)}>
@@ -711,6 +718,58 @@ function ImportantAccess() {
         </label>
       ))}
       {message && <p>{message}</p>}
+    </div>
+  );
+}
+
+// График казны: доходы (зелёные) и расходы (красные) по месяцам
+function TreasuryChart({ ops }: { ops: { date: string; type: string; amount: number }[] }) {
+  const months = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+  const income = Array.from({ length: 12 }, () => 0);
+  const expense = Array.from({ length: 12 }, () => 0);
+  for (const op of ops) {
+    const m = Number(op.date.slice(5, 7)) - 1;
+    if (m < 0 || m > 11) continue;
+    if (op.type === "income") income[m] += op.amount;
+    else expense[m] += op.amount;
+  }
+  const max = Math.max(1, ...income, ...expense);
+  const w = 680;
+  const h = 240;
+  const padT = 16;
+  const padB = 34;
+  const plotH = h - padT - padB;
+  const step = w / 12;
+  const bw = step * 0.28;
+  const yOf = (v: number) => padT + plotH - (v / max) * plotH;
+  return (
+    <div>
+      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+          <line key={f} x1={0} x2={w} y1={padT + plotH * f} y2={padT + plotH * f} stroke="#1e3a5f" strokeDasharray="3 4" />
+        ))}
+        {income.map((v, i) => {
+          const x = i * step + step / 2 - bw - 2;
+          return (
+            <g key={i}>
+              <rect x={x} y={yOf(v)} width={bw} height={Math.max(0, padT + plotH - yOf(v))} rx={2} fill="#34d399" opacity={v === 0 ? 0.2 : 0.9}>
+                <title>{`${months[i]}: доход ${v}`}</title>
+              </rect>
+              <rect x={x + bw + 4} y={yOf(expense[i])} width={bw} height={Math.max(0, padT + plotH - yOf(expense[i]))} rx={2} fill="#ff8a8a" opacity={expense[i] === 0 ? 0.2 : 0.9}>
+                <title>{`${months[i]}: расход ${expense[i]}`}</title>
+              </rect>
+              <text x={i * step + step / 2} y={h - 12} fontSize="9" fill="#94a3b8" textAnchor="middle">
+                {months[i]}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={0} x2={w} y1={padT + plotH} y2={padT + plotH} stroke="#94a3b8" />
+      </svg>
+      <div style={{ display: "flex", gap: 14, color: colors.gray, fontSize: 12 }}>
+        <span style={{ color: "#34d399" }}>■ доходы</span>
+        <span style={{ color: "#ff8a8a" }}>■ расходы</span>
+      </div>
     </div>
   );
 }
