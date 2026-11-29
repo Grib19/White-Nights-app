@@ -477,6 +477,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const mBalance = mIncome - mExpense;
   const mDebt = monthOps.filter((o) => o.type === "debt").reduce((sum, o) => sum + o.amount, 0);
   const mPaid = monthOps.filter((o) => o.type === "paid").reduce((sum, o) => sum + o.amount, 0);
+  const mOwed = mDebt - mPaid;
 
   const flags = viewer.features ?? {};
   const testMark = (id: string) => (flags[id] === "testing" ? " · тест" : "");
@@ -592,13 +593,13 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
                     <span style={{ background: "rgba(52,211,153,0.18)", padding: "4px 8px", borderRadius: 4 }}>Остаток</span>
                     <b style={{ textAlign: "right" }}>{mBalance}</b>
                     <span style={{ background: "rgba(250,204,21,0.18)", padding: "4px 8px", borderRadius: 4 }}>Должны</span>
-                    <b style={{ textAlign: "right" }}>{mDebt}</b>
+                    <b style={{ textAlign: "right" }}>{mOwed}</b>
                     <span style={{ background: "rgba(167,139,250,0.18)", padding: "4px 8px", borderRadius: 4 }}>Отдали</span>
                     <b style={{ textAlign: "right" }}>{mPaid}</b>
                   </div>
                 </div>
                 <div style={{ ...card, marginBottom: 0, flex: 1, minWidth: 320 }}>
-                  <BudgetChart income={mIncome} expense={mExpense} balance={mBalance} debt={mDebt} paid={mPaid} />
+                  <BudgetChart income={mIncome} expense={mExpense} balance={mBalance} debt={mOwed} paid={mPaid} />
                 </div>
               </div>
             </div>
