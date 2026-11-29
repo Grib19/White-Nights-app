@@ -3,6 +3,7 @@ import { User, loadGalleryPhoto, request, uploadGalleryPhoto } from "../api";
 import { button, card, colors, input, tabButton } from "../styles";
 
 type Scope = "managers" | "all";
+type Storage = "yandex" | "kv";
 
 interface Album {
   id: number;
@@ -33,8 +34,7 @@ interface Photo {
 export function GalleryPage({ viewer }: { viewer: User }) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [canManage, setCanManage] = useState(false);
-  const [configured, setConfigured] = useState(true);
-  const [connected, setConnected] = useState(false);
+  const [storage, setStorage] = useState<Storage>("kv");
   const [openId, setOpenId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [creating, setCreating] = useState(false);
@@ -45,8 +45,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
       if (status === 200) {
         setAlbums(data.albums ?? []);
         setCanManage(!!data.can_manage);
-        setConfigured(!!data.configured);
-        setConnected(!!data.connected);
+        setStorage(data.storage === "yandex" ? "yandex" : "kv");
         setMessage("");
       } else setMessage(data.error ?? "Не удалось загрузить альбомы");
     } catch {
@@ -55,34 +54,20 @@ export function GalleryPage({ viewer }: { viewer: User }) {
   }
 
   useEffect(() => {
-    const result = new URLSearchParams(window.location.search).get("gallery");
-    if (result) {
-      if (result === "connected") setMessage("Google Диск подключён.");
-      else setMessage("Не удалось подключить Google Диск. Попробуйте ещё раз.");
-      window.history.replaceState(null, "", window.location.pathname);
-    }
     loadAlbums();
   }, []);
-
-  // Подключение Диска: уходим на страницу Google и возвращаемся с ?gallery=connected
-  async function connectDrive() {
-    const { status, data } = await request(`/api/gallery/oauth/start?origin=${encodeURIComponent(window.location.origin)}`);
-    if (status === 200 && data.url) window.location.href = data.url;
-    else setMessage(data.error ?? "Не удалось начать подключение");
-  }
 
   if (openId !== null) {
     return (
       <AlbumView
         albumId={openId}
         viewer={viewer}
-        connected={connected}
+        storage={storage}
         canManage={canManage}
         onBack={() => {
           setOpenId(null);
           loadAlbums();
         }}
-        onConnect={connectDrive}
       />
     );
   }
@@ -100,31 +85,29 @@ export function GalleryPage({ viewer }: { viewer: User }) {
 
       {message && <p style={{ color: colors.yellow }}>{message}</p>}
 
-      {canManage && !configured && (
-        <div style={{ ...card, marginBottom: 12 }}>
-          <b>Google Диск не настроен на сервере.</b>
-          <p style={{ color: colors.gray, fontSize: 14, margin: "6px 0 0" }}>
-            Пока фото хранятся в самом приложении. Чтобы подключить Диск, нужны GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET.
-          </p>
-        </div>
+      {storage === "yandex" ? (
+        <p style={{ color: colors.gray, fontSize: 14, marginTop: 0 }}>Фотографии сохраняются на Яндекс Диск.</p>
+      ) : (
+        canManage && (
+          <div style={{ ...card, marginBottom: 12 }}>
+            <b>Фотографии пока хранятся в приложении (до 1 ГБ).</b>
+            <p style={{ color: colors.gray, fontSize: 14, margin: "6px 0 0" }}>
+              Чтобы сохранять их на Яндекс Диске, задайте на сервере логин и пароль приложения:
+              <code> YANDEX_LOGIN</code> и <code>YANDEX_APP_PASSWORD</code>. После этого новые фото пойдут на Диск,
+              а уже загруженные останутся доступны.
+            </p>
+          </div>
+        )
       )}
 
-      {canManage && configured && !connected && (
-        <div style={{ ...card, marginBottom: 12 }}>
-          <b>Google Диск ещё не подключён.</b>
-          <p style={{ color: colors.gray, fontSize: 14 }}>
-            Пока фото хранятся в приложении (до 1 ГБ). Подключить Диск может комсостав или пресрук — один раз для всего отряда.
-          </p>
-          <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => void connectDrive()}>
-            Подключить Google Диск
-          </button>
-        </div>
+      {creating && canManage && (
+        <CreateAlbum
+          onCreated={() => {
+            setCreating(false);
+            loadAlbums();
+          }}
+        />
       )}
-
-      {creating && canManage && <CreateAlbum onCreated={() => {
-        setCreating(false);
-        loadAlbums();
-      }} />}
 
       {albums.length === 0 && <p style={{ color: colors.blue }}>Альбомов пока нет.</p>}
 
@@ -226,17 +209,15 @@ function CreateAlbum({ onCreated }: { onCreated: () => void }) {
 function AlbumView({
   albumId,
   viewer,
-  connected,
+  storage,
   canManage,
   onBack,
-  onConnect,
 }: {
   albumId: number;
   viewer: User;
-  connected: boolean;
+  storage: Storage;
   canManage: boolean;
   onBack: () => void;
-  onConnect: () => void;
 }) {
   const [album, setAlbum] = useState<Album | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -277,12 +258,10 @@ function AlbumView({
     if (files.length === 0) return;
     setBusy(true);
     setMessage("");
-    let done = 0;
     let failed = 0;
-    for (const file of files) {
-      done++;
-      setProgress(`Загружаю ${done} из ${files.length}…`);
-      const up = await uploadGalleryPhoto(albumId, file, "");
+    for (let i = 0; i < files.length; i++) {
+      setProgress(`Загружаю ${i + 1} из ${files.length}…`);
+      const up = await uploadGalleryPhoto(albumId, files[i], "");
       if (!up.ok) {
         failed++;
         setMessage(up.error ?? "Не удалось загрузить фото");
@@ -398,22 +377,18 @@ function AlbumView({
         </div>
       )}
 
-      {!connected && (
-        <p style={{ color: colors.gray }}>Google Диск не подключён: фотографии сохраняются в приложении (до 1 ГБ).</p>
-      )}
-      {!connected && canManage && (
-        <button type="button" style={{ ...button, width: "auto", padding: "8px 14px", marginBottom: 12 }} onClick={onConnect}>
-          Подключить Google Диск
-        </button>
+      {storage === "kv" && (
+        <p style={{ color: colors.gray }}>Яндекс Диск не настроен: фотографии сохраняются в приложении (до 1 ГБ).</p>
       )}
 
-      {canUpload && (
+      {canUpload ? (
         <label style={{ ...button, display: "inline-block", width: "auto", padding: "8px 14px", marginBottom: 12, cursor: busy ? "default" : "pointer", boxSizing: "border-box" }}>
           {busy ? progress || "Загружаю…" : "Добавить фото"}
           <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={(e) => void onFiles(e)} />
         </label>
+      ) : (
+        <p style={{ color: colors.gray }}>Фото в этот альбом добавляет комсостав и пресрук.</p>
       )}
-      {!canUpload && <p style={{ color: colors.gray }}>Фото в этот альбом добавляет комсостав и пресрук.</p>}
 
       {photos.length === 0 && <p style={{ color: colors.gray }}>В этом альбоме пока нет фото.</p>}
 

@@ -12,9 +12,9 @@ export interface Env {
   // Ключи для push-уведомлений: публичный и приватный (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
-  // Google Drive (галерея): OAuth-клиент, задаётся командой wrangler secret put
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
+  // Яндекс Диск (галерея): логин и пароль приложения для WebDAV
+  YANDEX_LOGIN?: string;
+  YANDEX_APP_PASSWORD?: string;
   // Workers AI (расшифровка голосовых), привязка задаётся в wrangler.toml
   AI: Ai;
 }
@@ -3648,14 +3648,16 @@ async function updateChatSettings(request: Request, env: Env, chatId: number): P
 }
 
 // ---------- Галерея ----------
-// Альбомы и фотографии. Метаданные в D1, файлы — на Google Диске в папке приложения.
-// Диск подключает комсостав или пресрук один раз через OAuth (scope drive.file).
+// Альбомы и фотографии. Метаданные в D1, файлы — на Яндекс Диске через WebDAV,
+// а пока логин и пароль приложения не заданы — во встроенном хранилище (KV).
 
 const GALLERY_ADMIN_ROLES: Role[] = ["master", "commissar", "commander", "press"];
 const GALLERY_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const GALLERY_MAX_PHOTO = 20 * 1024 * 1024;
-const GALLERY_FOLDER = "Белые Ночи — Галерея";
 const GALLERY_CAPTION_MAX = 500;
+
+const YANDEX_BASE = "https://webdav.yandex.ru";
+const YANDEX_ROOT = "/Белые Ночи/Галерея";
 
 function canManageGallery(user: UserRow): boolean {
   return GALLERY_ADMIN_ROLES.includes(user.role);
@@ -3685,87 +3687,71 @@ interface PhotoRow {
   created_at: string;
 }
 
-async function galleryConfigured(env: Env): Promise<boolean> {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+// Яндекс Диск: логин и пароль приложения (WebDAV), задаются через wrangler secret put
+function yandexReady(env: Env): boolean {
+  return Boolean(env.YANDEX_LOGIN && env.YANDEX_APP_PASSWORD);
 }
 
-async function gdriveAuth(env: Env): Promise<{ refresh_token: string; folder_id: string; connected_by: number; connected_at: string } | null> {
-  return await env.DB.prepare("SELECT refresh_token, folder_id, connected_by, connected_at FROM gdrive_auth WHERE id = 1")
-    .first<{ refresh_token: string; folder_id: string; connected_by: number; connected_at: string }>();
+function yandexAuth(env: Env): string | null {
+  if (!env.YANDEX_LOGIN || !env.YANDEX_APP_PASSWORD) return null;
+  return `Basic ${bytesToBase64(enc.encode(`${env.YANDEX_LOGIN}:${env.YANDEX_APP_PASSWORD}`))}`;
 }
 
-async function galleryConnected(env: Env): Promise<boolean> {
-  return (await galleryConfigured(env)) && Boolean(await gdriveAuth(env));
+function encodeYandexPath(path: string): string {
+  return path
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
 }
 
-// Токен доступа Google: обновляем по refresh_token и держим в KV, чтобы не ходить за ним на каждый запрос
-async function driveToken(env: Env): Promise<string | null> {
-  if (!(await galleryConfigured(env))) return null;
-  const cached = await env.FILES.get("gal:token");
-  if (cached) return cached;
-  const auth = await gdriveAuth(env);
-  if (!auth) return null;
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID ?? "",
-      client_secret: env.GOOGLE_CLIENT_SECRET ?? "",
-      refresh_token: auth.refresh_token,
-      grant_type: "refresh_token",
-    }),
-  });
-  if (!res.ok) {
-    console.error("Drive token", res.status, await res.text());
-    return null;
+// Папку приложения создаём по частям: MKCOL на уже существующую отвечает 405
+async function yandexEnsureFolder(auth: string): Promise<void> {
+  let current = "";
+  for (const part of YANDEX_ROOT.split("/").filter(Boolean)) {
+    current += `/${encodeURIComponent(part)}`;
+    const res = await fetch(`${YANDEX_BASE}${current}`, { method: "MKCOL", headers: { authorization: auth } });
+    if (!res.ok && res.status !== 405 && res.status !== 409) {
+      console.error("Yandex MKCOL", res.status, await res.text());
+    }
   }
-  const data = (await res.json()) as { access_token?: string; expires_in?: number };
-  if (!data.access_token) return null;
-  await env.FILES.put("gal:token", data.access_token, { expirationTtl: Math.max(60, (data.expires_in ?? 3600) - 60) });
-  return data.access_token;
 }
 
-// Загрузка фото на Диск: сначала содержимое, затем имя и папка
-async function driveUpload(env: Env, token: string, folderId: string, name: string, mime: string, bytes: ArrayBuffer): Promise<string | null> {
-  const up = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=media&fields=id", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": mime },
+async function yandexPut(env: Env, auth: string, path: string, mime: string, bytes: ArrayBuffer): Promise<boolean> {
+  await yandexEnsureFolder(auth);
+  const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(path)}`, {
+    method: "PUT",
+    headers: { authorization: auth, "content-type": mime },
     body: bytes,
   });
-  if (!up.ok) {
-    console.error("Drive upload", up.status, await up.text());
-    return null;
+  if (!res.ok) {
+    console.error("Yandex PUT", res.status, await res.text());
+    return false;
   }
-  const created = (await up.json()) as { id?: string };
-  if (!created.id) return null;
-  const patch = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(created.id)}?addParents=${encodeURIComponent(folderId)}&fields=id`,
-    {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ name }),
-    },
-  );
-  if (!patch.ok) console.error("Drive rename", patch.status, await patch.text());
-  return created.id;
+  return true;
 }
 
-// Удаление файла фото: с Диска или из встроенного хранилища (префикс kv:)
-async function removePhotoFile(env: Env, token: string | null, ref: string): Promise<void> {
+async function yandexDelete(env: Env, auth: string, path: string): Promise<void> {
+  const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(path)}`, {
+    method: "DELETE",
+    headers: { authorization: auth },
+  });
+  if (!res.ok && res.status !== 404) console.error("Yandex DELETE", res.status, await res.text());
+}
+
+// Удаление файла фото: Яндекс Диск (yd:) или встроенное хранилище (kv:)
+async function removePhotoFile(env: Env, ref: string): Promise<void> {
   if (ref.startsWith("kv:")) {
     await env.FILES.delete(`gphoto:${ref.slice(3)}`);
     return;
   }
-  await driveDelete(env, token, ref);
+  if (ref.startsWith("yd:")) {
+    const auth = yandexAuth(env);
+    if (auth) await yandexDelete(env, auth, ref.slice(3));
+  }
 }
 
-async function driveDelete(env: Env, token: string | null, fileId: string): Promise<void> {
-  if (!token) return;
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${token}` },
-  });
-  if (!res.ok && res.status !== 404) console.error("Drive delete", res.status, await res.text());
+function galleryStorage(env: Env): "yandex" | "kv" {
+  return yandexReady(env) ? "yandex" : "kv";
 }
 
 // Список альбомов: видят все подтверждённые участники
@@ -3789,8 +3775,7 @@ async function listAlbums(request: Request, env: Env): Promise<Response> {
       can_upload: manager || r.created_by === user.id || r.upload_scope === "all",
     })),
     can_manage: manager,
-    configured: await galleryConfigured(env),
-    connected: await galleryConnected(env),
+    storage: galleryStorage(env),
   });
 }
 
@@ -3850,7 +3835,7 @@ async function getAlbum(request: Request, env: Env, id: number): Promise<Respons
       can_delete: canManageAlbum || p.added_by === user.id,
     })),
     can_upload: canManageAlbum || album.upload_scope === "all",
-    connected: await galleryConnected(env),
+    storage: galleryStorage(env),
   });
 }
 
@@ -3882,10 +3867,11 @@ async function deleteAlbum(request: Request, env: Env, id: number): Promise<Resp
     return json({ error: "Удалить альбом может создатель, комсостав и пресрук" }, 403);
   }
   const photos = (
-    await env.DB.prepare("SELECT id, drive_file_id FROM album_photos WHERE album_id = ?").bind(id).all<{ id: number; drive_file_id: string }>()
+    await env.DB.prepare("SELECT id, drive_file_id FROM album_photos WHERE album_id = ?")
+      .bind(id)
+      .all<{ id: number; drive_file_id: string }>()
   ).results;
-  const token = await driveToken(env);
-  for (const p of photos) await removePhotoFile(env, token, p.drive_file_id);
+  for (const p of photos) await removePhotoFile(env, p.drive_file_id);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM album_photos WHERE album_id = ?").bind(id),
     env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(id),
@@ -3909,17 +3895,18 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   if (bytes.byteLength > GALLERY_MAX_PHOTO) return json({ error: "Фото больше 20 МБ" }, 413);
   const name = decodeHeader(request.headers.get("x-file-name"), 200) || `Фото ${Date.now()}`;
   const caption = decodeHeader(request.headers.get("x-caption"), GALLERY_CAPTION_MAX);
-  // Диск подключён — грузим туда; если нет, храним в приложении, чтобы галерея работала сразу
+  const key = randomToken(12);
   let storageRef: string;
-  if (await galleryConnected(env)) {
-    const token = await driveToken(env);
-    const auth = await gdriveAuth(env);
-    if (!token || !auth) return json({ error: "Не удалось войти в Google Диск, подключите его заново" }, 502);
-    const fileId = await driveUpload(env, token, auth.folder_id, name, type, bytes);
-    if (!fileId) return json({ error: "Google Диск не принял файл, попробуйте ещё раз" }, 502);
-    storageRef = fileId;
+  if (yandexReady(env)) {
+    const auth = yandexAuth(env);
+    if (!auth) return json({ error: "Не удалось войти на Яндекс Диск" }, 502);
+    const ext = type === "image/png" ? ".png" : type === "image/webp" ? ".webp" : type === "image/gif" ? ".gif" : ".jpg";
+    const path = `${YANDEX_ROOT}/${key}${ext}`;
+    if (!(await yandexPut(env, auth, path, type, bytes))) {
+      return json({ error: "Яндекс Диск не принял файл, попробуйте ещё раз" }, 502);
+    }
+    storageRef = `yd:${path}`;
   } else {
-    const key = randomToken(16);
     await env.FILES.put(`gphoto:${key}`, bytes, { metadata: { contentType: type, name } });
     storageRef = `kv:${key}`;
   }
@@ -3935,7 +3922,7 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   return json({ photo: { id: photoId, caption } }, 201);
 }
 
-// Отдача фото: файл тянем с Диска и отдаём браузеру (ссылки Диска требуют входа в Google)
+// Отдача фото: из встроенного хранилища или с Яндекс Диска через сервер
 async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
@@ -3955,23 +3942,26 @@ async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Re
       },
     });
   }
-  const token = await driveToken(env);
-  if (!token) return json({ error: "Google Диск не подключён" }, 503);
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?alt=media`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  if (!res.ok || !res.body) {
-    console.error("Drive read", res.status, await res.text());
-    return json({ error: "Не удалось открыть фото" }, 502);
+  if (row.drive_file_id.startsWith("yd:")) {
+    const auth = yandexAuth(env);
+    if (!auth) return json({ error: "Яндекс Диск не настроен" }, 503);
+    const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(row.drive_file_id.slice(3))}`, {
+      headers: { authorization: auth },
+    });
+    if (!res.ok || !res.body) {
+      console.error("Yandex GET", res.status, await res.text());
+      return json({ error: "Не удалось открыть фото" }, 502);
+    }
+    return new Response(res.body, {
+      headers: {
+        "content-type": row.mime,
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        ...CORS,
+      },
+    });
   }
-  return new Response(res.body, {
-    headers: {
-      "content-type": row.mime,
-      "cache-control": "private, max-age=3600",
-      "x-content-type-options": "nosniff",
-      ...CORS,
-    },
-  });
+  return json({ error: "Фото недоступно" }, 404);
 }
 
 async function updateAlbumPhoto(request: Request, env: Env, id: number): Promise<Response> {
@@ -3998,7 +3988,7 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
   if (!(canManageGallery(user) || row.added_by === user.id)) {
     return json({ error: "Удалить фото может загрузивший, комсостав и пресрук" }, 403);
   }
-  await removePhotoFile(env, await driveToken(env), row.drive_file_id);
+  await removePhotoFile(env, row.drive_file_id);
   await env.DB.prepare("DELETE FROM album_photos WHERE id = ?").bind(id).run();
   // Обложка была эта фотография — ставим следующую по порядку
   const album = await env.DB.prepare("SELECT cover_photo_id FROM albums WHERE id = ?").bind(row.album_id).first<{ cover_photo_id: number | null }>();
@@ -4009,88 +3999,6 @@ async function deleteAlbumPhoto(request: Request, env: Env, id: number): Promise
     await env.DB.prepare("UPDATE albums SET cover_photo_id = ? WHERE id = ?").bind(next?.id ?? null, row.album_id).run();
   }
   return json({ ok: true });
-}
-
-// Подключение Google Диска: комсостав или пресрук нажимает кнопку, возвращается с ?gallery=connected
-async function galleryOAuthStart(request: Request, env: Env): Promise<Response> {
-  const user = await approvedUser(request, env);
-  if (!user) return json({ error: "Нужен вход" }, 401);
-  if (!canManageGallery(user)) return json({ error: "Подключить Диск может комсостав и пресрук" }, 403);
-  if (!(await galleryConfigured(env))) {
-    return json({ error: "Google Диск не настроен на сервере: нужны GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET" }, 503);
-  }
-  const url = new URL(request.url);
-  const state = randomToken(16);
-  const site = url.searchParams.get("origin") ?? "";
-  const origin = /^https?:\/\/[a-z0-9.:\-]+$/i.test(site) ? site : url.origin;
-  await env.FILES.put(`galstate:${state}`, JSON.stringify({ user_id: user.id, origin }), { expirationTtl: 900 });
-  const params = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID ?? "",
-    redirect_uri: `${url.origin}/api/gallery/oauth/callback`,
-    response_type: "code",
-    scope: "https://www.googleapis.com/auth/drive.file",
-    access_type: "offline",
-    prompt: "consent",
-    state,
-  });
-  return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
-}
-
-async function galleryOAuthCallback(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  if (!code || !state) return json({ error: "Нет кода доступа" }, 400);
-  const raw = await env.FILES.get(`galstate:${state}`);
-  if (!raw) return json({ error: "Ссылка устарела: начните подключение заново" }, 400);
-  await env.FILES.delete(`galstate:${state}`);
-  let saved: { user_id: number; origin: string };
-  try {
-    saved = JSON.parse(raw) as { user_id: number; origin: string };
-  } catch {
-    return json({ error: "Плохое состояние входа" }, 400);
-  }
-  const redirectTo = (status: string) =>
-    Response.redirect(`${saved.origin || url.origin}/?gallery=${status}`, 302);
-  if (!(await galleryConfigured(env))) return redirectTo("error");
-  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      code,
-      client_id: env.GOOGLE_CLIENT_ID ?? "",
-      client_secret: env.GOOGLE_CLIENT_SECRET ?? "",
-      redirect_uri: `${url.origin}/api/gallery/oauth/callback`,
-      grant_type: "authorization_code",
-    }),
-  });
-  if (!tokenRes.ok) {
-    console.error("Drive code exchange", tokenRes.status, await tokenRes.text());
-    return redirectTo("error");
-  }
-  const tokens = (await tokenRes.json()) as { access_token?: string; refresh_token?: string };
-  if (!tokens.access_token || !tokens.refresh_token) return redirectTo("error");
-  const folderRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
-    method: "POST",
-    headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({ name: GALLERY_FOLDER, mimeType: "application/vnd.google-apps.folder" }),
-  });
-  if (!folderRes.ok) {
-    console.error("Drive folder", folderRes.status, await folderRes.text());
-    return redirectTo("error");
-  }
-  const folder = (await folderRes.json()) as { id?: string };
-  if (!folder.id) return redirectTo("error");
-  const now = new Date().toISOString();
-  await env.DB.prepare(
-    `INSERT INTO gdrive_auth (id, refresh_token, folder_id, connected_by, connected_at) VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET refresh_token = excluded.refresh_token, folder_id = excluded.folder_id,
-       connected_by = excluded.connected_by, connected_at = excluded.connected_at`,
-  )
-    .bind(tokens.refresh_token, folder.id, saved.user_id, now)
-    .run();
-  await env.FILES.delete("gal:token");
-  return redirectTo("connected");
 }
 
 export default {
@@ -4260,8 +4168,6 @@ export default {
 
       if (method === "GET" && path === "/api/gallery/albums") return await listAlbums(request, env);
       if (method === "POST" && path === "/api/gallery/albums") return await createAlbum(request, env);
-      if (method === "GET" && path === "/api/gallery/oauth/start") return await galleryOAuthStart(request, env);
-      if (method === "GET" && path === "/api/gallery/oauth/callback") return await galleryOAuthCallback(request, env);
       const albumMatch = path.match(/^\/api\/gallery\/albums\/(\d+)$/);
       if (albumMatch && method === "GET") return await getAlbum(request, env, Number(albumMatch[1]));
       if (albumMatch && method === "PUT") return await updateAlbum(request, env, Number(albumMatch[1]));
