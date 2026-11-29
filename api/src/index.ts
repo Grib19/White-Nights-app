@@ -5645,6 +5645,232 @@ async function myFlags(request: Request, env: Env): Promise<Response> {
   return json({ flags: await viewerFlags(env, user) });
 }
 
+// ---------- Статистика отряда: события и баллы ----------
+
+interface RatingWeights {
+  present: number;
+  late: number;
+  excused: number;
+  absent: number;
+  activity: number;
+  help: number;
+  rules: number;
+  communication: number;
+}
+
+const DEFAULT_WEIGHTS: RatingWeights = {
+  present: 2,
+  late: 1,
+  excused: 0,
+  absent: -1,
+  activity: 1,
+  help: 1,
+  rules: 1,
+  communication: 1,
+};
+
+async function ratingWeights(env: Env): Promise<RatingWeights> {
+  const raw = await appSetting(env, "rating_weights", "");
+  if (!raw) return { ...DEFAULT_WEIGHTS };
+  try {
+    return { ...DEFAULT_WEIGHTS, ...(JSON.parse(raw) as Partial<RatingWeights>) };
+  } catch {
+    return { ...DEFAULT_WEIGHTS };
+  }
+}
+
+function ratingScore(entry: { attendance: string; activity: number; help: number; rules: number; communication: number }, w: RatingWeights): number {
+  const att = entry.attendance === "late" ? w.late : entry.attendance === "excused" ? w.excused : entry.attendance === "absent" ? w.absent : w.present;
+  return att + entry.activity * w.activity + entry.help * w.help + entry.rules * w.rules + entry.communication * w.communication;
+}
+
+function ratingRange(mode: string, year: number, month: number, quarter: number): { from: string; to: string; startMonth: number; endMonth: number } {
+  const y = String(year);
+  if (mode === "month") {
+    const m = Math.min(12, Math.max(1, month));
+    const from = `${y}-${String(m).padStart(2, "0")}-01`;
+    const to = new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+    return { from, to, startMonth: m, endMonth: m };
+  }
+  if (mode === "quarter") {
+    const q = Math.min(3, Math.max(1, quarter));
+    const start = (q - 1) * 4 + 1;
+    const end = start + 3;
+    const from = `${y}-${String(start).padStart(2, "0")}-01`;
+    const to = new Date(Date.UTC(year, end, 0)).toISOString().slice(0, 10);
+    return { from, to, startMonth: start, endMonth: end };
+  }
+  return { from: `${y}-01-01`, to: `${y}-12-31`, startMonth: 1, endMonth: 12 };
+}
+
+async function getRating(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const url = new URL(request.url);
+  const mode = url.searchParams.get("mode") === "quarter" ? "quarter" : url.searchParams.get("mode") === "year" ? "year" : "month";
+  const year = Number(url.searchParams.get("year")) || new Date().getFullYear();
+  const month = Number(url.searchParams.get("month")) || new Date().getMonth() + 1;
+  const quarter = Number(url.searchParams.get("quarter")) || 1;
+  const range = ratingRange(mode, year, month, quarter);
+  const weights = await ratingWeights(env);
+
+  const rows = (
+    await env.DB.prepare(
+      `SELECT e.user_id, e.attendance, e.activity, e.help, e.rules, e.communication, ev.date, u.full_name, u.role
+         FROM rating_entries e
+         JOIN rating_events ev ON ev.id = e.event_id
+         JOIN users u ON u.id = e.user_id
+        WHERE ev.date BETWEEN ? AND ?
+        ORDER BY ev.date`,
+    )
+      .bind(range.from, range.to)
+      .all<{
+        user_id: number;
+        attendance: string;
+        activity: number;
+        help: number;
+        rules: number;
+        communication: number;
+        date: string;
+        full_name: string;
+        role: string;
+      }>()
+  ).results;
+
+  const byUser = new Map<number, {
+    user_id: number;
+    name: string;
+    role: string;
+    points: number;
+    events: number;
+    present: number;
+    late: number;
+    excused: number;
+    absent: number;
+  }>();
+  let total = 0;
+  const monthly = Array.from({ length: 12 }, () => 0);
+  for (const row of rows) {
+    const points = ratingScore(row, weights);
+    total += points;
+    const m = Number(row.date.slice(5, 7)) - 1;
+    if (m >= 0 && m < 12) monthly[m] += points;
+    const item = byUser.get(row.user_id) ?? {
+      user_id: row.user_id,
+      name: row.full_name,
+      role: row.role,
+      points: 0,
+      events: 0,
+      present: 0,
+      late: 0,
+      excused: 0,
+      absent: 0,
+    };
+    item.points += points;
+    item.events += 1;
+    if (row.attendance === "late") item.late += 1;
+    else if (row.attendance === "excused") item.excused += 1;
+    else if (row.attendance === "absent") item.absent += 1;
+    else item.present += 1;
+    byUser.set(row.user_id, item);
+  }
+
+  const rating = [...byUser.values()].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  const eventsCount = (
+    await env.DB.prepare("SELECT COUNT(*) AS n FROM rating_events WHERE date BETWEEN ? AND ?")
+      .bind(range.from, range.to)
+      .first<{ n: number }>()
+  )?.n ?? 0;
+  const attended = rows.filter((r) => r.attendance !== "absent").length;
+  const attendancePct = rows.length ? Math.round((attended / rows.length) * 100) : 0;
+
+  return json({
+    mode,
+    year,
+    month,
+    quarter,
+    from: range.from,
+    to: range.to,
+    weights,
+    total: Math.round(total * 10) / 10,
+    events: eventsCount,
+    attendance_pct: attendancePct,
+    best: rating.slice(0, 3).map((r) => ({ name: r.name, points: r.points })),
+    rating: rating.map((r) => ({ ...r, points: Math.round(r.points * 10) / 10 })),
+    monthly: monthly.map((v) => Math.round(v * 10) / 10),
+  });
+}
+
+async function saveRatingWeights(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user || !isAdminUser(env, user)) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const next: RatingWeights = { ...DEFAULT_WEIGHTS };
+  for (const key of Object.keys(DEFAULT_WEIGHTS) as (keyof RatingWeights)[]) {
+    const value = Number(body[key]);
+    if (Number.isFinite(value)) next[key] = Math.max(-10, Math.min(10, value));
+  }
+  await env.DB.prepare(
+    "INSERT INTO app_settings (key, value) VALUES ('rating_weights', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  )
+    .bind(JSON.stringify(next))
+    .run();
+  return json({ ok: true, weights: next });
+}
+
+async function listRatingEvents(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT ev.id, ev.date, ev.title, COUNT(e.id) AS entries
+         FROM rating_events ev LEFT JOIN rating_entries e ON e.event_id = ev.id
+        GROUP BY ev.id ORDER BY ev.date DESC, ev.id DESC LIMIT 60`,
+    ).all()
+  ).results;
+  return json({ events: rows });
+}
+
+async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const date = str(body.date, 10);
+  const title = str(body.title, 200);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Укажите дату" }, 400);
+  if (!title) return json({ error: "Укажите название события" }, 400);
+  const entries = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
+  if (entries.length === 0) return json({ error: "Отметьте хотя бы одного участника" }, 400);
+  const res = await env.DB.prepare("INSERT INTO rating_events (date, title, created_by) VALUES (?, ?, ?)")
+    .bind(date, title, me.id)
+    .run();
+  const eventId = Number(res.meta.last_row_id);
+  const attendanceOk = ["present", "late", "excused", "absent"];
+  for (const entry of entries) {
+    const userId = Number(entry.user_id);
+    if (!Number.isInteger(userId) || userId <= 0) continue;
+    const attendance = attendanceOk.includes(String(entry.attendance)) ? String(entry.attendance) : "present";
+    const num = (v: unknown) => Math.max(0, Math.min(5, Number(v) || 0));
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO rating_entries (event_id, user_id, attendance, activity, help, rules, communication)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(eventId, userId, attendance, num(entry.activity), num(entry.help), num(entry.rules), num(entry.communication))
+      .run();
+  }
+  await logAdmin(env, me.id, "rating", `${date}: ${title} (${entries.length})`);
+  return json({ ok: true, id: eventId });
+}
+
+async function deleteRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
+  await env.DB.prepare("DELETE FROM rating_events WHERE id = ?").bind(id).run();
+  await logAdmin(env, me.id, "rating", `Удалено событие ${id}`);
+  return json({ ok: true });
+}
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -5990,6 +6216,12 @@ export default {
       if (method === "POST" && flagTesterMatch) return await adminSetTester(request, env, flagTesterMatch[1]);
       if (method === "POST" && path === "/api/admin/releases") return await adminPublishRelease(request, env);
       if (method === "GET" && path === "/api/admin/releases") return await adminReleases(request, env);
+      if (method === "GET" && path === "/api/rating") return await getRating(request, env);
+      if (method === "PUT" && path === "/api/rating/weights") return await saveRatingWeights(request, env);
+      if (method === "GET" && path === "/api/rating/events") return await listRatingEvents(request, env);
+      if (method === "POST" && path === "/api/rating/events") return await saveRatingEvent(request, env);
+      const ratingEventMatch = path.match(/^\/api\/rating\/events\/(\d+)$/);
+      if (method === "DELETE" && ratingEventMatch) return await deleteRatingEvent(request, env, Number(ratingEventMatch[1]));
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

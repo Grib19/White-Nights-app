@@ -84,6 +84,15 @@ const paths: Record<string, ReactElement> = {
       <path d="M4.5 17l4.5-4.5 4 4 3-2.5 3.5 3" />
     </>
   ),
+  // Статистика: столбики
+  rating: (
+    <>
+      <path d="M4 20V10" />
+      <path d="M10 20V4" />
+      <path d="M16 20v-7" />
+      <path d="M22 20H2" />
+    </>
+  ),
   // Админ-панель: щит с галочкой
   admin: (
     <>

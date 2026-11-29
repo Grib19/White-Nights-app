@@ -11,11 +11,12 @@ import { ChatsPage } from "./pages/ChatsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { GalleryPage } from "./pages/GalleryPage";
 import { AdminPage } from "./pages/AdminPage";
+import { RatingPage } from "./pages/RatingPage";
 import { UsersPanel } from "./pages/UsersPanel";
 import { TabIcon } from "./TabIcon";
 
 type Mode = "login" | "register";
-type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin";
+type Tab = "profile" | "feed" | "chats" | "tasks" | "members" | "gallery" | "info" | "music" | "committee" | "admin" | "rating";
 
 type Pending = User;
 
@@ -189,6 +190,7 @@ export function App() {
       ["info", "Информация"],
     ];
     if (isCommittee) tabList.push(["committee", "Комсостав"]);
+    tabList.push(["rating", "Статистика"]);
     if (user.is_admin) tabList.push(["admin", "Админ-панель"]);
 
     return (
@@ -321,6 +323,7 @@ export function App() {
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
             {tab === "committee" && isCommittee && <CommitteePage viewer={user} onChanged={refreshPending} />}
+            {tab === "rating" && <RatingPage viewer={user} />}
             {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
         </div>

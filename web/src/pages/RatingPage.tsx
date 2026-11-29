@@ -1,0 +1,409 @@
+import { useEffect, useState } from "react";
+import { User, request, roleLabel } from "../api";
+import { button, card, colors, input, tabButton } from "../styles";
+
+interface RatingRow {
+  user_id: number;
+  name: string;
+  role: string;
+  points: number;
+  events: number;
+  present: number;
+  late: number;
+  excused: number;
+  absent: number;
+}
+
+interface RatingData {
+  mode: string;
+  year: number;
+  month: number;
+  quarter: number;
+  from: string;
+  to: string;
+  weights: Record<string, number>;
+  total: number;
+  events: number;
+  attendance_pct: number;
+  best: { name: string; points: number }[];
+  rating: RatingRow[];
+  monthly: number[];
+}
+
+const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const QUARTERS = ["Январь–Апрель", "Май–Август", "Сентябрь–Декабрь"];
+
+const WEIGHT_LABELS: [string, string][] = [
+  ["present", "Был"],
+  ["late", "Опоздал"],
+  ["excused", "По уваж. причине"],
+  ["absent", "Не был"],
+  ["activity", "Активность в штабе"],
+  ["help", "Помощь комсоставу"],
+  ["rules", "Соблюдение правил"],
+  ["communication", "Коммуникация с отрядами"],
+];
+
+export function RatingPage({ viewer }: { viewer: User }) {
+  const now = new Date();
+  const [mode, setMode] = useState<"month" | "quarter" | "year">("month");
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [quarter, setQuarter] = useState(Math.min(3, Math.floor(now.getMonth() / 4) + 1));
+  const [data, setData] = useState<RatingData | null>(null);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+
+  const [showForm, setShowForm] = useState(false);
+  const [users, setUsers] = useState<{ id: number; full_name: string; role: string }[]>([]);
+  const [events, setEvents] = useState<{ id: number; date: string; title: string; entries: number }[]>([]);
+  const [eventDate, setEventDate] = useState(now.toISOString().slice(0, 10));
+  const [eventTitle, setEventTitle] = useState("");
+  const [rows, setRows] = useState<Record<number, { attendance: string; activity: string; help: string; rules: string; communication: string }>>({});
+
+  const committee = viewer.is_admin || ["master", "commissar", "commander"].includes(viewer.role);
+  const [weights, setWeights] = useState<Record<string, string>>({});
+
+  async function load() {
+    const params = new URLSearchParams({ mode, year: String(year), month: String(month), quarter: String(quarter) });
+    const { status, data: d } = await request(`/api/rating?${params.toString()}`);
+    if (status === 200) {
+      setData(d);
+      setErr("");
+      if (!Object.keys(weights).length) {
+        const w: Record<string, string> = {};
+        for (const [key] of WEIGHT_LABELS) w[key] = String(d.weights[key] ?? 0);
+        setWeights(w);
+      }
+    } else setErr(d.error ?? "Не удалось загрузить статистику");
+  }
+
+  async function loadCommittee() {
+    if (!committee) return;
+    const [u, e] = await Promise.all([request("/api/committee/users"), request("/api/rating/events")]);
+    if (u.status === 200) setUsers(u.data.users ?? []);
+    if (e.status === 200) setEvents(e.data.events ?? []);
+  }
+
+  useEffect(() => {
+    void load();
+  }, [mode, year, month, quarter]);
+
+  useEffect(() => {
+    void loadCommittee();
+  }, []);
+
+  function rowOf(id: number) {
+    return rows[id] ?? { attendance: "present", activity: "0", help: "0", rules: "0", communication: "0" };
+  }
+
+  function setRow(id: number, patch: Partial<ReturnType<typeof rowOf>>) {
+    setRows((cur) => ({ ...cur, [id]: { ...rowOf(id), ...patch } }));
+  }
+
+  async function saveEvent() {
+    const entries = users
+      .map((u) => ({ user_id: u.id, ...rowOf(u.id) }))
+      .filter((e) => rows[e.user_id]);
+    const { status, data: d } = await request("/api/rating/events", "POST", {
+      date: eventDate,
+      title: eventTitle,
+      entries: entries.map((e) => ({
+        user_id: e.user_id,
+        attendance: e.attendance,
+        activity: Number(e.activity) || 0,
+        help: Number(e.help) || 0,
+        rules: Number(e.rules) || 0,
+        communication: Number(e.communication) || 0,
+      })),
+    });
+    if (status === 200) {
+      setNote("Событие сохранено");
+      setEventTitle("");
+      setRows({});
+      setShowForm(false);
+      await Promise.all([load(), loadCommittee()]);
+    } else setNote(d.error ?? "Не получилось сохранить");
+  }
+
+  async function saveWeights() {
+    const body: Record<string, number> = {};
+    for (const [key] of WEIGHT_LABELS) body[key] = Number(weights[key]) || 0;
+    const { status, data: d } = await request("/api/rating/weights", "PUT", body);
+    if (status === 200) {
+      setNote("Веса сохранены");
+      await load();
+    } else setNote(d.error ?? "Не получилось");
+  }
+
+  const maxMonthly = Math.max(1, ...(data?.monthly ?? [1]));
+
+  return (
+    <section>
+      <h2 style={{ marginTop: 0 }}>Статистика</h2>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        {(
+          [
+            ["month", "Месяц"],
+            ["quarter", "Квартал"],
+            ["year", "Год"],
+          ] as [typeof mode, string][]
+        ).map(([key, label]) => (
+          <button key={key} type="button" style={tabButton(mode === key)} onClick={() => setMode(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+        <select style={{ ...input, width: "auto", marginBottom: 0 }} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          {[0, 1, 2, 3].map((d) => {
+            const y = now.getFullYear() - d;
+            return (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            );
+          })}
+        </select>
+        {mode === "month" && (
+          <select style={{ ...input, width: "auto", marginBottom: 0 }} value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+            {MONTHS.map((m, i) => (
+              <option key={m} value={i + 1}>
+                {m}
+              </option>
+            ))}
+          </select>
+        )}
+        {mode === "quarter" && (
+          <select style={{ ...input, width: "auto", marginBottom: 0 }} value={quarter} onChange={(e) => setQuarter(Number(e.target.value))}>
+            {QUARTERS.map((q, i) => (
+              <option key={q} value={i + 1}>
+                {q}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
+      {note && <p style={{ color: colors.yellow }}>{note}</p>}
+
+      {data && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
+            <Card title="Баллы за период" value={String(data.total)} />
+            <Card title="Событий" value={String(data.events)} />
+            <Card title="Посещаемость" value={`${data.attendance_pct}%`} />
+            <Card
+              title="Лучший"
+              value={data.best[0] ? data.best[0].name : "—"}
+              hint={data.best[0] ? `${data.best[0].points} баллов` : ""}
+            />
+          </div>
+
+          <div style={{ ...card }}>
+            <b>Баллы по месяцам за {data.year}</b>
+            <BarChart monthly={data.monthly} max={maxMonthly} />
+          </div>
+
+          <div style={{ ...card, overflowX: "auto" }}>
+            <b>Рейтинг за период</b>
+            {data.rating.length === 0 && <p style={{ color: colors.gray }}>Пока нет событий за этот период.</p>}
+            {data.rating.length > 0 && (
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
+                <thead>
+                  <tr style={{ color: colors.gray, fontSize: 13 }}>
+                    <th style={{ textAlign: "left", padding: 6 }}>#</th>
+                    <th style={{ textAlign: "left", padding: 6 }}>Участник</th>
+                    <th style={{ padding: 6 }}>Баллы</th>
+                    <th style={{ padding: 6 }}>Событий</th>
+                    <th style={{ padding: 6 }}>Был</th>
+                    <th style={{ padding: 6 }}>Опоздал</th>
+                    <th style={{ padding: 6 }}>Уваж.</th>
+                    <th style={{ padding: 6 }}>Не был</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.rating.map((r, i) => (
+                    <tr key={r.user_id} style={{ borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                      <td style={{ padding: 6 }}>{i + 1}</td>
+                      <td style={{ padding: 6 }}>
+                        {r.name} <span style={{ color: colors.gray, fontSize: 12 }}>{roleLabel(r.role)}</span>
+                      </td>
+                      <td style={{ padding: 6, textAlign: "center" }}>
+                        <b>{r.points}</b>
+                      </td>
+                      <td style={{ padding: 6, textAlign: "center" }}>{r.events}</td>
+                      <td style={{ padding: 6, textAlign: "center" }}>{r.present}</td>
+                      <td style={{ padding: 6, textAlign: "center" }}>{r.late}</td>
+                      <td style={{ padding: 6, textAlign: "center" }}>{r.excused}</td>
+                      <td style={{ padding: 6, textAlign: "center" }}>{r.absent}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {committee && (
+            <div style={{ ...card }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <b>События</b>
+                <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => setShowForm((v) => !v)}>
+                  {showForm ? "Скрыть форму" : "Добавить событие"}
+                </button>
+              </div>
+
+              {showForm && (
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input style={{ ...input, width: 170, marginBottom: 0 }} type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
+                    <input style={{ ...input, flex: 1, minWidth: 220, marginBottom: 0 }} placeholder="Название события" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
+                  </div>
+                  <div style={{ marginTop: 8, color: colors.gray, fontSize: 13 }}>
+                    Отметьте участников и поставьте оценки (0–5). Кто не отмечен — в событие не попадает.
+                  </div>
+                  {users.map((u) => {
+                    const r = rowOf(u.id);
+                    const on = rows[u.id] !== undefined;
+                    return (
+                      <div key={u.id} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "4px 0", borderBottom: `1px solid ${colors.field}` }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 220, flex: 1 }}>
+                          <input type="checkbox" checked={on} onChange={(e) => setRows((cur) => {
+                            const next = { ...cur };
+                            if (e.target.checked) next[u.id] = { attendance: "present", activity: "0", help: "0", rules: "0", communication: "0" };
+                            else delete next[u.id];
+                            return next;
+                          })} />
+                          {u.full_name}
+                        </label>
+                        <select style={{ ...input, width: 150, marginBottom: 0 }} value={r.attendance} disabled={!on} onChange={(e) => setRow(u.id, { attendance: e.target.value })}>
+                          <option value="present">Был</option>
+                          <option value="late">Опоздал</option>
+                          <option value="excused">По уваж. причине</option>
+                          <option value="absent">Не был</option>
+                        </select>
+                        {(["activity", "help", "rules", "communication"] as const).map((key) => (
+                          <input
+                            key={key}
+                            title={key}
+                            style={{ ...input, width: 54, marginBottom: 0 }}
+                            type="number"
+                            min={0}
+                            max={5}
+                            value={r[key]}
+                            disabled={!on}
+                            onChange={(e) => setRow(u.id, { [key]: e.target.value })}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                    <button type="button" style={{ ...button, width: "auto", padding: "8px 16px" }} onClick={() => void saveEvent()}>
+                      Сохранить событие
+                    </button>
+                  </div>
+                  <div style={{ color: colors.gray, fontSize: 12, marginTop: 4 }}>
+                    Поля после «Был»: активность в штабе, помощь комсоставу, соблюдение правил, коммуникация с отрядами.
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginTop: 10 }}>
+                {events.length === 0 && <p style={{ color: colors.gray }}>Событий ещё нет.</p>}
+                {events.map((e) => (
+                  <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                    <span>
+                      {e.date} · {e.title} <span style={{ color: colors.gray }}>({e.entries})</span>
+                    </span>
+                    <button
+                      type="button"
+                      style={{ ...tabButton(false), padding: "4px 10px", color: "#ff8a8a" }}
+                      onClick={() => {
+                        if (window.confirm(`Удалить событие «${e.title}»?`))
+                          request(`/api/rating/events/${e.id}`, "DELETE").then(({ status }) => {
+                            if (status === 200) void Promise.all([load(), loadCommittee()]);
+                          });
+                      }}
+                    >
+                      Удалить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {viewer.is_admin && (
+            <div style={{ ...card }}>
+              <b>Веса критериев (админ)</b>
+              <div style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>
+                Баллы = вес посещения + активность × вес + помощь × вес + правила × вес + коммуникация × вес.
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8, marginTop: 8 }}>
+                {WEIGHT_LABELS.map(([key, label]) => (
+                  <label key={key} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", fontSize: 14 }}>
+                    {label}
+                    <input
+                      style={{ ...input, width: 80, marginBottom: 0 }}
+                      type="number"
+                      value={weights[key] ?? "0"}
+                      onChange={(e) => setWeights((cur) => ({ ...cur, [key]: e.target.value }))}
+                    />
+                  </label>
+                ))}
+              </div>
+              <button type="button" style={{ ...button, width: "auto", padding: "8px 16px", marginTop: 8 }} onClick={() => void saveWeights()}>
+                Сохранить веса
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Card({ title, value, hint }: { title: string; value: string; hint?: string }) {
+  return (
+    <div style={{ ...card, marginBottom: 0 }}>
+      <div style={{ color: colors.gray, fontSize: 13 }}>{title}</div>
+      <div style={{ fontSize: 24, fontWeight: 700 }}>{value}</div>
+      {hint && <div style={{ color: colors.gray, fontSize: 12 }}>{hint}</div>}
+    </div>
+  );
+}
+
+function BarChart({ monthly, max }: { monthly: number[]; max: number }) {
+  const w = 680;
+  const h = 200;
+  const gap = 6;
+  const bw = (w - gap * 11) / 12;
+  return (
+    <svg viewBox={`0 0 ${w} ${h + 24}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {monthly.map((v, i) => {
+        const bh = Math.max(0, (v / max) * (h - 20));
+        const y = h - bh;
+        return (
+          <g key={i}>
+            <rect x={i * (bw + gap)} y={y} width={bw} height={bh} rx={3} fill={v < 0 ? "#ef4444" : "#34d399"} opacity={v === 0 ? 0.2 : 0.9}>
+              <title>{`${MONTHS[i]}: ${v}`}</title>
+            </rect>
+            {v !== 0 && (
+              <text x={i * (bw + gap) + bw / 2} y={y - 4} fontSize="10" fill="#e2e8f0" textAnchor="middle">
+                {v}
+              </text>
+            )}
+            <text x={i * (bw + gap) + bw / 2} y={h + 16} fontSize="9" fill="#94a3b8" textAnchor="middle">
+              {MONTHS[i].slice(0, 3)}
+            </text>
+          </g>
+        );
+      })}
+      <line x1={0} x2={w} y1={h} y2={h} stroke="#94a3b8" strokeWidth="1" />
+    </svg>
+  );
+}
