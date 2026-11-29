@@ -4401,6 +4401,82 @@ async function adminSetPermission(request: Request, env: Env): Promise<Response>
   return json({ ok: true });
 }
 
+// ---------- Подробная статистика ----------
+interface DayPoint {
+  date: string;
+  n: number;
+}
+
+function lastDays(days: number): string[] {
+  const out: string[] = [];
+  const now = Date.now();
+  for (let i = days - 1; i >= 0; i--) out.push(new Date(now - i * 86400000).toISOString().slice(0, 10));
+  return out;
+}
+
+async function dailySeries(env: Env, table: string, days: number): Promise<DayPoint[]> {
+  const list = lastDays(days);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n FROM ${table} WHERE substr(created_at, 1, 10) >= ? GROUP BY d`,
+    )
+      .bind(list[0])
+      .all<{ d: string; n: number }>()
+  ).results;
+  const map = new Map(rows.map((r) => [r.d, r.n]));
+  return list.map((date) => ({ date, n: map.get(date) ?? 0 }));
+}
+
+async function adminStats(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const count = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n ?? 0;
+  const summary = {
+    users: await count("SELECT COUNT(*) AS n FROM users"),
+    approved: await count("SELECT COUNT(*) AS n FROM users WHERE status = 'approved'"),
+    pending: await count("SELECT COUNT(*) AS n FROM users WHERE status = 'pending'"),
+    rejected: await count("SELECT COUNT(*) AS n FROM users WHERE status = 'rejected'"),
+    posts: await count("SELECT COUNT(*) AS n FROM posts"),
+    comments: await count("SELECT COUNT(*) AS n FROM comments"),
+    messages: await count("SELECT COUNT(*) AS n FROM messages WHERE deleted = 0"),
+    chats: await count("SELECT COUNT(*) AS n FROM chats"),
+    tasks: await count("SELECT COUNT(*) AS n FROM tasks"),
+    tasksOpen: await count("SELECT COUNT(*) AS n FROM tasks WHERE status = 'open'"),
+    tasksWaiting: await count("SELECT COUNT(*) AS n FROM tasks WHERE status = 'waiting'"),
+    tasksDone: await count("SELECT COUNT(*) AS n FROM tasks WHERE status = 'done'"),
+    albums: await count("SELECT COUNT(*) AS n FROM albums"),
+    photos: await count("SELECT COUNT(*) AS n FROM album_photos"),
+    songs: await count("SELECT COUNT(*) AS n FROM songs"),
+    reactions: await count("SELECT COUNT(*) AS n FROM reactions"),
+    votes: await count("SELECT COUNT(*) AS n FROM poll_votes"),
+    subtasks: await count("SELECT COUNT(*) AS n FROM task_subtasks"),
+    taskComments: await count("SELECT COUNT(*) AS n FROM task_comments"),
+    log: await count("SELECT COUNT(*) AS n FROM admin_log"),
+  };
+  const top = async (sql: string) => (await env.DB.prepare(sql).all<{ name: string; n: number }>()).results;
+  return json({
+    summary,
+    series: {
+      users: await dailySeries(env, "users", 14),
+      posts: await dailySeries(env, "posts", 14),
+      messages: await dailySeries(env, "messages", 14),
+      tasks: await dailySeries(env, "tasks", 14),
+      photos: await dailySeries(env, "album_photos", 14),
+    },
+    top: {
+      messages: await top(
+        "SELECT u.full_name AS name, COUNT(*) AS n FROM messages m JOIN users u ON u.id = m.author_id WHERE m.deleted = 0 GROUP BY m.author_id ORDER BY n DESC LIMIT 5",
+      ),
+      posts: await top(
+        "SELECT u.full_name AS name, COUNT(*) AS n FROM posts p JOIN users u ON u.id = p.author_id GROUP BY p.author_id ORDER BY n DESC LIMIT 5",
+      ),
+      tasksDone: await top(
+        "SELECT u.full_name AS name, COUNT(*) AS n FROM tasks t JOIN users u ON u.id = t.assignee_id WHERE t.status = 'done' GROUP BY t.assignee_id ORDER BY n DESC LIMIT 5",
+      ),
+    },
+  });
+}
+
 // ---------- Участники и роли (комсостав) ----------
 // Тот же список, что в админ-панели: доступен комсоставу с правом «Подтверждать заявки».
 
@@ -4694,6 +4770,7 @@ export default {
         return await committeeResetPassword(request, env, targetId);
       }
 
+      if (method === "GET" && path === "/api/admin/stats") return await adminStats(request, env);
       return json({ error: "Не найдено" }, 404);
     } catch (err) {
       // Подробности не отдаём в ответе, но пишем в журнал Cloudflare (npx wrangler tail)

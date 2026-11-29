@@ -26,12 +26,34 @@ interface Panel {
 
 type AdminTab = "users" | "matrix" | "stats" | "settings" | "log";
 
+interface DayPoint {
+  date: string;
+  n: number;
+}
+
+interface StatsPayload {
+  summary: Record<string, number>;
+  series: Record<string, DayPoint[]>;
+  top: Record<string, { name: string; n: number }[]>;
+}
+
+interface StatCard {
+  key: string;
+  title: string;
+  value: number;
+  text: string;
+  series?: string;
+  rows?: string;
+}
+
 // Панель администратора: доступна только аккаунту из ADMIN_USER_ID
 export function AdminPage({ viewer }: { viewer: User }) {
   const [data, setData] = useState<Panel | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [statsData, setStatsData] = useState<StatsPayload | null>(null);
+  const [detail, setDetail] = useState<StatCard | null>(null);
 
   async function load() {
     try {
@@ -45,8 +67,18 @@ export function AdminPage({ viewer }: { viewer: User }) {
     }
   }
 
+  async function loadStats() {
+    try {
+      const { status, data: d } = await request("/api/admin/stats");
+      if (status === 200) setStatsData(d);
+    } catch {
+      // статистика не критична для остальной панели
+    }
+  }
+
   useEffect(() => {
     load();
+    void loadStats();
   }, []);
 
   async function act(path: string, method: string, body: unknown, done: string) {
@@ -69,17 +101,28 @@ export function AdminPage({ viewer }: { viewer: User }) {
     );
   }
 
-  const stats: [string, string][] = [
-    ["Пользователи", String(data.stats.users)],
-    ["Подтверждены", String(data.stats.approved)],
-    ["Ждут подтверждения", String(data.stats.pending)],
-    ["Посты", String(data.stats.posts)],
-    ["Комментарии", String(data.stats.comments)],
-    ["Сообщения", String(data.stats.messages)],
-    ["Задачи", String(data.stats.tasks)],
-    ["Альбомы", String(data.stats.albums)],
-    ["Фото", String(data.stats.photos)],
-    ["Песни", String(data.stats.songs)],
+  const s = statsData?.summary ?? {};
+  const cards: StatCard[] = [
+    { key: "users", title: "Пользователи", value: s.users ?? 0, text: "Всего аккаунтов в приложении", series: "users" },
+    { key: "approved", title: "Подтверждены", value: s.approved ?? 0, text: "Участники с доступом" },
+    { key: "pending", title: "Ждут подтверждения", value: s.pending ?? 0, text: "Новые заявки" },
+    { key: "rejected", title: "Заблокированы", value: s.rejected ?? 0, text: "Отклонённые и заблокированные" },
+    { key: "posts", title: "Посты", value: s.posts ?? 0, text: "Публикации в ленте", series: "posts", rows: "posts" },
+    { key: "comments", title: "Комментарии", value: s.comments ?? 0, text: "Комментарии к постам" },
+    { key: "messages", title: "Сообщения", value: s.messages ?? 0, text: "Сообщения в чатах", series: "messages", rows: "messages" },
+    { key: "chats", title: "Чаты", value: s.chats ?? 0, text: "Личные, группы и общие" },
+    { key: "tasks", title: "Задачи", value: s.tasks ?? 0, text: "Всего задач", series: "tasks" },
+    { key: "tasksOpen", title: "Задачи в работе", value: s.tasksOpen ?? 0, text: "Ещё не выполнены" },
+    { key: "tasksWaiting", title: "Ждут подтверждения", value: s.tasksWaiting ?? 0, text: "Выполнены, но не подтверждены" },
+    { key: "tasksDone", title: "Выполнено задач", value: s.tasksDone ?? 0, text: "Подтверждённые задачи", rows: "tasksDone" },
+    { key: "albums", title: "Альбомы", value: s.albums ?? 0, text: "Альбомы галереи" },
+    { key: "photos", title: "Фото", value: s.photos ?? 0, text: "Фотографии в галерее", series: "photos" },
+    { key: "songs", title: "Песни", value: s.songs ?? 0, text: "Аудио в разделе «Музыка»" },
+    { key: "reactions", title: "Реакции", value: s.reactions ?? 0, text: "Эмодзи на постах и сообщениях" },
+    { key: "votes", title: "Голоса в опросах", value: s.votes ?? 0, text: "Всего голосов" },
+    { key: "subtasks", title: "Подпункты задач", value: s.subtasks ?? 0, text: "Пункты внутри задач" },
+    { key: "taskComments", title: "Комментарии к задачам", value: s.taskComments ?? 0, text: "Обсуждения задач" },
+    { key: "log", title: "Записи журнала", value: s.log ?? 0, text: "Действия в админ-панели" },
   ];
 
   return (
@@ -169,13 +212,63 @@ export function AdminPage({ viewer }: { viewer: User }) {
       )}
 
       {tab === "stats" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
-          {stats.map(([title, value]) => (
-            <div key={title} style={{ ...card, marginBottom: 0, padding: 14 }}>
-              <div style={{ color: colors.gray, fontSize: 13 }}>{title}</div>
-              <div style={{ fontSize: 26, fontWeight: 700 }}>{value}</div>
+        <>
+          {!statsData && <p style={{ color: colors.gray }}>Загружаю статистику…</p>}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
+            {cards.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setDetail(c)}
+                style={{ ...card, marginBottom: 0, padding: 14, textAlign: "left", cursor: "pointer", border: `1px solid ${colors.field}` }}
+              >
+                <div style={{ color: colors.gray, fontSize: 13 }}>{c.title}</div>
+                <div style={{ fontSize: 26, fontWeight: 700 }}>{c.value}</div>
+                <div style={{ color: colors.blue, fontSize: 12 }}>подробнее →</div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {detail && (
+        <div
+          onClick={() => setDetail(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 60 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ ...card, marginBottom: 0, width: "min(720px, 100%)", maxHeight: "85vh", overflowY: "auto" }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <b style={{ fontSize: 18 }}>{detail.title}</b>
+              <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setDetail(null)}>
+                Закрыть
+              </button>
             </div>
-          ))}
+            <div style={{ fontSize: 40, fontWeight: 700, marginTop: 6 }}>{detail.value}</div>
+            <p style={{ color: colors.gray, marginTop: 0 }}>{detail.text}</p>
+            {detail.series && statsData?.series[detail.series] && (
+              <>
+                <div style={{ color: colors.gray, fontSize: 13, marginBottom: 4 }}>За последние 14 дней</div>
+                <BarChart series={statsData.series[detail.series]} />
+              </>
+            )}
+            {detail.rows && statsData?.top[detail.rows] && (
+              <>
+                <div style={{ color: colors.gray, fontSize: 13, margin: "10px 0 4px" }}>Топ участников</div>
+                {statsData.top[detail.rows].length === 0 && <div style={{ color: colors.gray }}>Пока нет данных.</div>}
+                {statsData.top[detail.rows].map((r, i) => (
+                  <div key={r.name} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: `1px solid ${colors.field}` }}>
+                    <span>
+                      {i + 1}. {r.name}
+                    </span>
+                    <b>{r.n}</b>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -229,5 +322,39 @@ export function AdminPage({ viewer }: { viewer: User }) {
         </div>
       )}
     </section>
+  );
+}
+
+// Простой столбчатый график за 14 дней
+function BarChart({ series }: { series: { date: string; n: number }[] }) {
+  const max = Math.max(1, ...series.map((p) => p.n));
+  const width = 640;
+  const height = 150;
+  const gap = 6;
+  const bar = (width - gap * (series.length - 1)) / series.length;
+  return (
+    <svg viewBox={`0 0 ${width} ${height + 22}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {series.map((p, i) => {
+        const h = (p.n / max) * (height - 16);
+        return (
+          <g key={p.date}>
+            <rect
+              x={i * (bar + gap)}
+              y={height - h}
+              width={bar}
+              height={h}
+              rx={3}
+              fill="#34d399"
+              opacity={p.n === 0 ? 0.15 : 0.85}
+            >
+              <title>{`${p.date}: ${p.n}`}</title>
+            </rect>
+            <text x={i * (bar + gap) + bar / 2} y={height + 16} fontSize="10" fill="#94a3b8" textAnchor="middle">
+              {p.date.slice(8)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
