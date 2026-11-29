@@ -1,5 +1,6 @@
 import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import { User, downloadAttachment, loadImage, request, uploadAttachment, uploadFile } from "../api";
+import { askText } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 // Белое окно поста делаем тёмным
@@ -386,7 +387,7 @@ function PostCard({ post, canDelete, onDelete, onChanged }: { post: Post; canDel
         <button
           type="button"
           onClick={async () => {
-            const reason = window.prompt("Почему жалуетесь на пост?");
+            const reason = await askText("Почему жалуетесь на пост?", "Что не так?");
             if (reason === null) return;
             const { status, data } = await request("/api/reports", "POST", { target_type: "post", target_id: post.id, reason });
             window.alert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");
@@ -546,7 +547,7 @@ function CommentsBlock({ postId, onChanged }: { postId: number; onChanged: () =>
           <button
             type="button"
             onClick={async () => {
-              const reason = window.prompt("Почему жалуетесь на комментарий?");
+              const reason = await askText("Почему жалуетесь на комментарий?", "Что не так?");
               if (reason === null) return;
               const { status, data } = await request("/api/reports", "POST", { target_type: "comment", target_id: c.id, reason });
               window.alert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");

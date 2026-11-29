@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, getToken, request, roleLabel, setToken } from "../api";
+import { askText } from "../PromptDialog";
 import { card, colors, input, tabButton } from "../styles";
 
 interface PanelUser {
@@ -119,10 +120,10 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
                 <button
                   type="button"
                   style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }}
-                  onClick={() => {
-                    const hoursRaw = window.prompt("Забанить на сколько часов? (1–720)", "24");
+                  onClick={async () => {
+                    const hoursRaw = await askText("Забанить на сколько часов? (1–720)", "1–720", "24");
                     if (hoursRaw === null) return;
-                    const reason = window.prompt("Причина бана", "") ?? "";
+                    const reason = (await askText("Причина бана", "Необязательно")) ?? "";
                     request(`/api/committee/users/${u.id}/ban`, "POST", { hours: Number(hoursRaw) || 24, reason }).then(({ status, data }) => {
                       if (status === 200) void load();
                       else setErr(data.error ?? "Не получилось");

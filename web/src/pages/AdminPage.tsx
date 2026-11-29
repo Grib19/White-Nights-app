@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { User, downloadFile, request, roleLabel } from "../api";
+import { askText } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 import { UsersPanel } from "./UsersPanel";
 
@@ -386,8 +387,8 @@ export function AdminPage({ viewer }: { viewer: User }) {
               <button
                 type="button"
                 style={{ ...tabButton(false), padding: "6px 10px" }}
-                onClick={() => {
-                  const name = window.prompt("Название шаблона", "Мой набор");
+                onClick={async () => {
+                  const name = await askText("Название шаблона", "Например: Боец по умолчанию", "Мой набор");
                   if (!name) return;
                   request("/api/admin/presets", "POST", { name }).then(({ status }) => {
                     if (status === 200) void loadPresets();
@@ -839,10 +840,10 @@ export function AdminPage({ viewer }: { viewer: User }) {
                   <button
                     type="button"
                     style={{ ...tabButton(false), padding: "4px 10px" }}
-                    onClick={() => {
-                      const title = window.prompt("Новое название", s.title);
+                    onClick={async () => {
+                      const title = await askText("Новое название", "", s.title);
                       if (title === null) return;
-                      const author = window.prompt("Автор", s.author) ?? s.author;
+                      const author = (await askText("Автор", "", s.author)) ?? s.author;
                       request(`/api/songs/${s.id}`, "PATCH", { title, author }).then(({ status }) => {
                         if (status === 200) void loadContent();
                       });

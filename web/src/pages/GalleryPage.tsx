@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { User, loadGalleryPhoto, request, uploadGalleryPhoto } from "../api";
+import { askText } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 type Scope = "managers" | "all";
@@ -489,7 +490,7 @@ function PhotoCard({
         <button
           type="button"
           onClick={async () => {
-            const reason = window.prompt("Почему жалуетесь на фото?");
+            const reason = await askText("Почему жалуетесь на фото?", "Что не так?");
             if (reason === null) return;
             const { status, data } = await request("/api/reports", "POST", { target_type: "photo", target_id: photo.id, reason });
             window.alert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");
