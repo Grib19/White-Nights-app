@@ -12,9 +12,8 @@ export interface Env {
   // Ключи для push-уведомлений: публичный и приватный (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
-  // Яндекс Диск (галерея): логин и пароль приложения для WebDAV
-  YANDEX_LOGIN?: string;
-  YANDEX_APP_PASSWORD?: string;
+  // Яндекс Диск (галерея): OAuth-токен приложения
+  YANDEX_TOKEN?: string;
   // Workers AI (расшифровка голосовых), привязка задаётся в wrangler.toml
   AI: Ai;
 }
@@ -3648,15 +3647,15 @@ async function updateChatSettings(request: Request, env: Env, chatId: number): P
 }
 
 // ---------- Галерея ----------
-// Альбомы и фотографии. Метаданные в D1, файлы — на Яндекс Диске через WebDAV,
-// а пока логин и пароль приложения не заданы — во встроенном хранилище (KV).
+// Альбомы и фотографии. Метаданные в D1, файлы — на Яндекс Диске через REST API,
+// а пока токен не задан — во встроенном хранилище (KV).
 
 const GALLERY_ADMIN_ROLES: Role[] = ["master", "commissar", "commander", "press"];
 const GALLERY_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const GALLERY_MAX_PHOTO = 20 * 1024 * 1024;
 const GALLERY_CAPTION_MAX = 500;
 
-const YANDEX_BASE = "https://webdav.yandex.ru";
+const YANDEX_API = "https://cloud-api.yandex.net/v1/disk";
 const YANDEX_ROOT = "/Белые Ночи/Галерея";
 
 function canManageGallery(user: UserRow): boolean {
@@ -3687,55 +3686,70 @@ interface PhotoRow {
   created_at: string;
 }
 
-// Яндекс Диск: логин и пароль приложения (WebDAV), задаются через wrangler secret put
+// Яндекс Диск: OAuth-токен приложения, задаётся командой wrangler secret put YANDEX_TOKEN
 function yandexReady(env: Env): boolean {
-  return Boolean(env.YANDEX_LOGIN && env.YANDEX_APP_PASSWORD);
+  return Boolean(env.YANDEX_TOKEN);
 }
 
-function yandexAuth(env: Env): string | null {
-  if (!env.YANDEX_LOGIN || !env.YANDEX_APP_PASSWORD) return null;
-  return `Basic ${bytesToBase64(enc.encode(`${env.YANDEX_LOGIN}:${env.YANDEX_APP_PASSWORD}`))}`;
+function yandexHeaders(env: Env): Record<string, string> {
+  return { authorization: `OAuth ${env.YANDEX_TOKEN ?? ""}` };
 }
 
-function encodeYandexPath(path: string): string {
-  return path
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
+function yandexDiskPath(path: string): string {
+  return `disk:${path}`;
 }
 
-// Папку приложения создаём по частям: MKCOL на уже существующую отвечает 405
-async function yandexEnsureFolder(auth: string): Promise<void> {
-  let current = "";
-  for (const part of YANDEX_ROOT.split("/").filter(Boolean)) {
-    current += `/${encodeURIComponent(part)}`;
-    const res = await fetch(`${YANDEX_BASE}${current}`, { method: "MKCOL", headers: { authorization: auth } });
-    if (!res.ok && res.status !== 405 && res.status !== 409) {
-      console.error("Yandex MKCOL", res.status, await res.text());
-    }
+// Папку приложения создаём по частям: 409 значит, что она уже есть
+async function yandexEnsureFolder(env: Env): Promise<void> {
+  for (const path of ["/Белые Ночи", YANDEX_ROOT]) {
+    const res = await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}`, {
+      method: "PUT",
+      headers: yandexHeaders(env),
+    });
+    if (!res.ok && res.status !== 409) console.error("Yandex folder", res.status, await res.text());
   }
 }
 
-async function yandexPut(env: Env, auth: string, path: string, mime: string, bytes: ArrayBuffer): Promise<boolean> {
-  await yandexEnsureFolder(auth);
-  const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(path)}`, {
-    method: "PUT",
-    headers: { authorization: auth, "content-type": mime },
-    body: bytes,
-  });
-  if (!res.ok) {
-    console.error("Yandex PUT", res.status, await res.text());
+// Загрузка: берём ссылку на загрузку и отправляем файл по ней
+async function yandexPut(env: Env, path: string, mime: string, bytes: ArrayBuffer): Promise<boolean> {
+  await yandexEnsureFolder(env);
+  const linkRes = await fetch(
+    `${YANDEX_API}/resources/upload?path=${encodeURIComponent(yandexDiskPath(path))}&overwrite=true`,
+    { headers: yandexHeaders(env) },
+  );
+  if (!linkRes.ok) {
+    console.error("Yandex upload link", linkRes.status, await linkRes.text());
+    return false;
+  }
+  const link = (await linkRes.json()) as { href?: string };
+  if (!link.href) return false;
+  const put = await fetch(link.href, { method: "PUT", headers: { "content-type": mime }, body: bytes });
+  if (!put.ok) {
+    console.error("Yandex upload", put.status, await put.text());
     return false;
   }
   return true;
 }
 
-async function yandexDelete(env: Env, auth: string, path: string): Promise<void> {
-  const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(path)}`, {
-    method: "DELETE",
-    headers: { authorization: auth },
+// Ссылка на скачивание файла (живёт недолго)
+async function yandexDownloadHref(env: Env, path: string): Promise<string | null> {
+  const res = await fetch(`${YANDEX_API}/resources/download?path=${encodeURIComponent(yandexDiskPath(path))}`, {
+    headers: yandexHeaders(env),
   });
-  if (!res.ok && res.status !== 404) console.error("Yandex DELETE", res.status, await res.text());
+  if (!res.ok) {
+    console.error("Yandex download link", res.status, await res.text());
+    return null;
+  }
+  const data = (await res.json()) as { href?: string };
+  return data.href ?? null;
+}
+
+async function yandexDelete(env: Env, path: string): Promise<void> {
+  const res = await fetch(
+    `${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}&permanently=true`,
+    { method: "DELETE", headers: yandexHeaders(env) },
+  );
+  if (!res.ok && res.status !== 404) console.error("Yandex delete", res.status, await res.text());
 }
 
 // Удаление файла фото: Яндекс Диск (yd:) или встроенное хранилище (kv:)
@@ -3744,10 +3758,7 @@ async function removePhotoFile(env: Env, ref: string): Promise<void> {
     await env.FILES.delete(`gphoto:${ref.slice(3)}`);
     return;
   }
-  if (ref.startsWith("yd:")) {
-    const auth = yandexAuth(env);
-    if (auth) await yandexDelete(env, auth, ref.slice(3));
-  }
+  if (ref.startsWith("yd:")) await yandexDelete(env, ref.slice(3));
 }
 
 function galleryStorage(env: Env): "yandex" | "kv" {
@@ -3898,11 +3909,9 @@ async function addAlbumPhoto(request: Request, env: Env, albumId: number): Promi
   const key = randomToken(12);
   let storageRef: string;
   if (yandexReady(env)) {
-    const auth = yandexAuth(env);
-    if (!auth) return json({ error: "Не удалось войти на Яндекс Диск" }, 502);
     const ext = type === "image/png" ? ".png" : type === "image/webp" ? ".webp" : type === "image/gif" ? ".gif" : ".jpg";
     const path = `${YANDEX_ROOT}/${key}${ext}`;
-    if (!(await yandexPut(env, auth, path, type, bytes))) {
+    if (!(await yandexPut(env, path, type, bytes))) {
       return json({ error: "Яндекс Диск не принял файл, попробуйте ещё раз" }, 502);
     }
     storageRef = `yd:${path}`;
@@ -3943,11 +3952,9 @@ async function getAlbumPhoto(request: Request, env: Env, id: number): Promise<Re
     });
   }
   if (row.drive_file_id.startsWith("yd:")) {
-    const auth = yandexAuth(env);
-    if (!auth) return json({ error: "Яндекс Диск не настроен" }, 503);
-    const res = await fetch(`${YANDEX_BASE}${encodeYandexPath(row.drive_file_id.slice(3))}`, {
-      headers: { authorization: auth },
-    });
+    const href = await yandexDownloadHref(env, row.drive_file_id.slice(3));
+    if (!href) return json({ error: "Не удалось получить фото с Яндекс Диска" }, 502);
+    const res = await fetch(href);
     if (!res.ok || !res.body) {
       console.error("Yandex GET", res.status, await res.text());
       return json({ error: "Не удалось открыть фото" }, 502);

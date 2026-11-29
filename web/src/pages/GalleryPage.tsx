@@ -92,8 +92,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
           <div style={{ ...card, marginBottom: 12 }}>
             <b>Фотографии пока хранятся в приложении (до 1 ГБ).</b>
             <p style={{ color: colors.gray, fontSize: 14, margin: "6px 0 0" }}>
-              Чтобы сохранять их на Яндекс Диске, задайте на сервере логин и пароль приложения:
-              <code> YANDEX_LOGIN</code> и <code>YANDEX_APP_PASSWORD</code>. После этого новые фото пойдут на Диск,
+              Чтобы сохранять их на Яндекс Диске, задайте на сервере токен приложения: <code>YANDEX_TOKEN</code>. После этого новые фото пойдут на Диск,
               а уже загруженные останутся доступны.
             </p>
           </div>
