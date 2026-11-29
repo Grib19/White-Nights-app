@@ -544,46 +544,66 @@ function BarChart({ monthly, max }: { monthly: number[]; max: number }) {
   );
 }
 
-// Горизонтальный график: у каждого участника своя полоска от нулевой линии
+// Вертикальный график: столбик на каждого участника, имена под столбиками
 function PeopleChart({ rows }: { rows: RatingRow[] }) {
   if (rows.length === 0) return <p style={{ color: colors.gray }}>Пока нет данных за период.</p>;
-  const max = Math.max(1, ...rows.map((r) => Math.abs(r.points)));
+  const maxPos = Math.max(0, ...rows.map((r) => r.points));
+  const maxNeg = Math.max(0, ...rows.map((r) => -r.points));
+  const span = Math.max(1, maxPos + maxNeg);
+  const w = 680;
+  const h = 280;
+  const padL = 12;
+  const padR = 12;
+  const padT = 20;
+  const padB = 84;
+  const plotH = h - padT - padB;
+  const scale = plotH / span;
+  const zeroY = padT + maxPos * scale;
+  const step = (w - padL - padR) / rows.length;
+  const bw = Math.min(64, step * 0.6);
+  const rotate = rows.length > 5;
+
   return (
-    <div style={{ marginTop: 8 }}>
-      {rows.map((r) => {
-        const width = (Math.abs(r.points) / max) * 50;
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto", display: "block", marginTop: 8 }}>
+      {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+        const y = padT + plotH * f;
+        return <line key={f} x1={padL} x2={w - padR} y1={y} y2={y} stroke="#1e3a5f" strokeDasharray="3 4" strokeWidth="1" />;
+      })}
+
+      {rows.map((r, i) => {
+        const x = padL + step * i + (step - bw) / 2;
         const positive = r.points >= 0;
+        const height = Math.abs(r.points) * scale;
+        const y = positive ? zeroY - height : zeroY;
         return (
-          <div key={r.user_id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <span
-              style={{ width: 170, flexShrink: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-              title={r.name}
-            >
-              {r.name}
-            </span>
-            <div style={{ position: "relative", flex: 1, height: 16, background: colors.field, borderRadius: 4 }}>
-              <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "#94a3b8" }} />
-              <div
-                style={{
-                  position: "absolute",
-                  top: 2,
-                  bottom: 2,
-                  left: positive ? "50%" : `${50 - width}%`,
-                  width: `${width}%`,
-                  background: positive ? "#34d399" : "#ef4444",
-                  borderRadius: 3,
-                  opacity: 0.9,
-                }}
-              />
-            </div>
-            <span style={{ width: 48, textAlign: "right", fontSize: 13, fontWeight: 700 }}>{r.points}</span>
-          </div>
+          <g key={r.user_id}>
+            <rect x={x} y={y} width={bw} height={Math.max(1, height)} rx={3} fill="#3b82f6" opacity={r.points === 0 ? 0.25 : 0.9}>
+              <title>{`${r.name}: ${r.points}`}</title>
+            </rect>
+            <text x={x + bw / 2} y={positive ? y - 4 : y + height + 12} fontSize="10" fill="#e2e8f0" textAnchor="middle">
+              {r.points}
+            </text>
+            {rotate ? (
+              <text
+                x={x + bw / 2}
+                y={zeroY + 14}
+                fontSize="9"
+                fill="#94a3b8"
+                textAnchor="end"
+                transform={`rotate(-30 ${x + bw / 2} ${zeroY + 14})`}
+              >
+                {r.name}
+              </text>
+            ) : (
+              <text x={x + bw / 2} y={zeroY + 14} fontSize="9" fill="#94a3b8" textAnchor="middle">
+                {r.name.length > 14 ? r.name.slice(0, 13) + "…" : r.name}
+              </text>
+            )}
+          </g>
         );
       })}
-      <div style={{ display: "flex", gap: 14, color: colors.gray, fontSize: 12, marginTop: 4 }}>
-        <span style={{ color: "#34d399" }}>■ положительные</span>
-        <span style={{ color: "#ef4444" }}>■ отрицательные</span>
-      </div>
-    </div>
+
+      <line x1={padL} x2={w - padR} y1={zeroY} y2={zeroY} stroke="#94a3b8" strokeWidth="1" />
+    </svg>
   );
 }
