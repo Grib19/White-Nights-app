@@ -193,7 +193,7 @@ async function register(request: Request, env: Env): Promise<Response> {
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "РќРµРєРѕСЂСЂРµРєС‚РЅР°СЏ РїРѕС‡С‚Р°" }, 400);
   if (password.length < 8) return json({ error: "РџР°СЂРѕР»СЊ РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РЅРµ РєРѕСЂРѕС‡Рµ 8 СЃРёРјРІРѕР»РѕРІ" }, 400);
-  if (fullName.length < 2) return json({ error: "РЈРєР°Р¶РёС‚Рµ Р¤РРћ" }, 400);
+  if (fullName.length < 2) return json({ error: "Укажите ФИО" }, 400);
   if (phone.length < 5) return json({ error: "РЈРєР°Р¶РёС‚Рµ РЅРѕРјРµСЂ С‚РµР»РµС„РѕРЅР°" }, 400);
   if (!isValidBirthDate(birthDate)) return json({ error: "РЈРєР°Р¶РёС‚Рµ РґР°С‚Сѓ СЂРѕР¶РґРµРЅРёСЏ" }, 400);
 
@@ -437,7 +437,7 @@ async function updateMyProfile(request: Request, env: Env): Promise<Response> {
 
   const username = cleanField(body.username, 32);
   if (username && !USERNAME_RE.test(username)) {
-    return json({ error: "РРјСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ: РѕС‚ 3 РґРѕ 32 Р±СѓРєРІ, С†РёС„СЂ РёР»Рё _" }, 400);
+    return json({ error: "Имя пользователя: от 3 до 32 букв, цифр или _" }, 400);
   }
   if (username) {
     if (username.toLowerCase() === "all") return json({ error: "Р­С‚Рѕ РёРјСЏ Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРѕ" }, 400);
@@ -952,7 +952,7 @@ async function getAttachment(request: Request, env: Env, id: string): Promise<Re
 
 // ---------- СЂРµР°РєС†РёРё Рё РєРѕРјРјРµРЅС‚Р°СЂРёРё ----------
 
-const EMOJIS = ["рџ‘Ќ", "вќ¤пёЏ", "рџ‚", "рџ®", "рџў", "рџ”Ґ", "рџ‘Џ", "рџ™Џ"];
+const EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥", "👏", "🙏"];
 
 interface ReactionSummary {
   emoji: string;
@@ -986,7 +986,7 @@ async function loadReactions(
     list.push({ emoji: r.emoji, count: r.count, mine: r.mine > 0, users: [] });
     result.set(r.target_id, list);
   }
-  // РРјРµРЅР° С‚РµС…, РєС‚Рѕ РїРѕСЃС‚Р°РІРёР» СЂРµР°РєС†РёСЋ (РґР»СЏ РїРѕРґСЃРєР°Р·РєРё РїСЂРё РЅР°РІРµРґРµРЅРёРё)
+  // Имена тех, кто поставил реакцию (для подсказки при наведении)
   const who = (
     await env.DB.prepare(
       `SELECT r.target_id, r.emoji, u.full_name
@@ -1286,9 +1286,9 @@ async function ablyToken(request: Request, env: Env): Promise<Response> {
 async function listChats(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
-  // В«РР·Р±СЂР°РЅРЅРѕРµВ» вЂ” Р»РёС‡РЅС‹Р№ С‡Р°С‚ СЃР°РјРѕРіРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ: СЃРѕР·РґР°С‘Рј, РµСЃР»Рё РµРіРѕ РµС‰С‘ РЅРµС‚
+  // «Избранное» — личный чат самого пользователя: создаём, если его ещё нет
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO chats (kind, title, personal_key, created_by) VALUES ('favorites', 'РР·Р±СЂР°РЅРЅРѕРµ', ?, ?)",
+  "INSERT OR IGNORE INTO chats (kind, title, personal_key, created_by) VALUES ('favorites', 'Избранное', ?, ?)",
   )
     .bind(`fav:${user.id}`, user.id)
     .run();
@@ -1956,7 +1956,7 @@ async function canEditCanvas(env: Env, user: UserRow, c: CanvasRow, chat: ChatRo
   return true;
 }
 
-// РСЃС‚РѕСЂРёСЏ С…РѕР»СЃС‚Р°: С€С‚СЂРёС…Рё РїРѕ РїРѕСЂСЏРґРєСѓ, РїРѕРґСЂСЏРґ РёРґСѓС‰РёРµ С€С‚СЂРёС…Рё РѕРґРЅРѕРіРѕ Р°РІС‚РѕСЂР° (СЃ РїРµСЂРµСЂС‹РІРѕРј РґРѕ 10 РјРёРЅСѓС‚) вЂ” РѕРґРЅР° Р·Р°РїРёСЃСЊ
+// История холста: штрихи по порядку, подряд идущие штрихи одного автора (с перерывом до 10 минут) — одна запись
 async function canvasHistory(request: Request, env: Env, id: number): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
@@ -2348,7 +2348,7 @@ async function leaveChat(request: Request, env: Env, chatId: number): Promise<Re
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "РќСѓР¶РµРЅ РІС…РѕРґ" }, 401);
   const chat = await chatById(env, chatId);
-  if (!chat || chat.kind !== "group") return json({ error: "РР· СЌС‚РѕРіРѕ С‡Р°С‚Р° РЅРµР»СЊР·СЏ РІС‹Р№С‚Рё" }, 400);
+  if (!chat || chat.kind !== "group") return json({ error: "Из этого чата нельзя выйти" }, 400);
   await env.DB.prepare("DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?").bind(chatId, user.id).run();
   return json({ ok: true });
 }
@@ -2448,7 +2448,7 @@ interface TaskAccessFields {
   needs_confirm?: number;
 }
 
-// РСЃРїРѕР»РЅРёС‚РµР»Рё вЂ” РІРёРґСЏС‰РёРµ, РѕС‚РјРµС‡РµРЅРЅС‹Рµ РєР°Рє РёСЃРїРѕР»РЅРёС‚РµР»СЊ (РµСЃР»Рё РЅРёРєРѕРіРѕ РЅРµС‚ вЂ” РёСЃРїРѕР»РЅРёС‚РµР»СЊ СЃРѕР·РґР°С‚РµР»СЊ/РЅР°Р·РЅР°С‡РµРЅРЅС‹Р№)
+// Исполнители — видящие, отмеченные как исполнитель (если никого нет — исполнитель создатель/назначенный)
 function executorCount(t: { viewers_json?: string | null }): number {
   return parseViewers(t.viewers_json).filter((v) => v.is_executor === 1).length;
 }
@@ -3129,7 +3129,7 @@ async function createTask(request: Request, env: Env): Promise<Response> {
   const assignee = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'")
     .bind(assigneeId)
     .first<{ id: number }>();
-  if (!assignee) return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
+  if (!assignee) return json({ error: "Исполнитель не найден" }, 400);
 
   const dueDate = cleanDate(body.due_date);
   if (dueDate && dueDate < minDueDate()) return json({ error: "РЎСЂРѕРє РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ РІ РїСЂРѕС€Р»РѕРј" }, 400);
@@ -3241,7 +3241,7 @@ async function updateTask(request: Request, env: Env, id: number): Promise<Respo
       if (!wantAll && nid !== task.assignee_id) {
         if (!(await allowed(env, user, "tasks_assign_others"))) return json({ error: "Р—Р°РґР°С‡Рё РґСЂСѓРіРёРј РЅР°Р·РЅР°С‡Р°РµС‚ РєРѕРјСЃРѕСЃС‚Р°РІ" }, 403);
         const exists = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'approved'").bind(nid).first();
-        if (!Number.isInteger(nid) || nid <= 0 || !exists) return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РЅРµ РЅР°Р№РґРµРЅ" }, 400);
+        if (!Number.isInteger(nid) || nid <= 0 || !exists) return json({ error: "Исполнитель не найден" }, 400);
         assigneeId = nid;
       }
     }
@@ -3490,7 +3490,7 @@ async function addSubtask(request: Request, env: Env, taskId: number): Promise<R
   const title = str(body.title, TASK_SUBTASK_MAX);
   if (!title) return json({ error: "РќР°РїРёС€РёС‚Рµ РїСѓРЅРєС‚" }, 400);
   const assigneeId = cleanAssignee(task, body.assignee_id);
-  if (assigneeId === "bad") return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РїСѓРЅРєС‚Р° вЂ” РёР· С‚РµС…, РєС‚Рѕ РґРѕР±Р°РІР»РµРЅ РІ Р·Р°РґР°С‡Сѓ" }, 400);
+  if (assigneeId === "bad") return json({ error: "Исполнитель пункта — из тех, кто добавлен в задачу" }, 400);
   await env.DB.prepare(
     "INSERT INTO task_subtasks (task_id, title, position, importance, assignee_id) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM task_subtasks WHERE task_id = ?), ?, ?)",
   )
@@ -3541,7 +3541,7 @@ async function updateSubtask(request: Request, env: Env, subId: number): Promise
   }
   if (body.assignee_id !== undefined) {
     const assigneeId = cleanAssignee(parent.task, body.assignee_id);
-    if (assigneeId === "bad") return json({ error: "РСЃРїРѕР»РЅРёС‚РµР»СЊ РїСѓРЅРєС‚Р° вЂ” РёР· С‚РµС…, РєС‚Рѕ РґРѕР±Р°РІР»РµРЅ РІ Р·Р°РґР°С‡Сѓ" }, 400);
+    if (assigneeId === "bad") return json({ error: "Исполнитель пункта — из тех, кто добавлен в задачу" }, 400);
     await env.DB.prepare("UPDATE task_subtasks SET assignee_id = ? WHERE id = ?").bind(assigneeId, subId).run();
     if (assigneeId && assigneeId !== parent.assigneeId && assigneeId !== user.id) await notifyUsers(env, [assigneeId]);
   }
@@ -3913,7 +3913,7 @@ async function yandexDelete(env: Env, path: string): Promise<void> {
   if (!res.ok && res.status !== 404) console.error("Yandex delete", res.status, await res.text());
 }
 
-// РРјСЏ РїР°РїРєРё Р°Р»СЊР±РѕРјР°: СѓР±РёСЂР°РµРј СЃРёРјРІРѕР»С‹, РЅРµРґРѕРїСѓСЃС‚РёРјС‹Рµ РІ РїСѓС‚СЏС… РЇРЅРґРµРєСЃ Р”РёСЃРєР°
+// Имя папки альбома: убираем символы, недопустимые в путях Яндекс Диска
 function galleryFolderName(title: string): string {
   const cleaned = title
     .replace(/[\\/:*?"<>|]/g, " ")
@@ -4273,82 +4273,82 @@ interface FeatureDef {
 const FEATURES: FeatureDef[] = [
   {
     id: "important_posts",
-    title: "РџРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ»",
+    title: "Писать в «Важное»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "music_upload",
-    title: "Р”РѕР±Р°РІР»СЏС‚СЊ Рё СѓРґР°Р»СЏС‚СЊ РїРµСЃРЅРё",
-    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
+    title: "Добавлять и удалять песни",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_create",
-    title: "РЎРѕР·РґР°РІР°С‚СЊ Р°Р»СЊР±РѕРјС‹",
+    title: "Создавать альбомы",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "album_manage",
-    title: "РњРµРЅСЏС‚СЊ Р»СЋР±С‹Рµ Р°Р»СЊР±РѕРјС‹",
+    title: "Менять любые альбомы",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_upload_all",
-    title: "Р”РѕР±Р°РІР»СЏС‚СЊ С„РѕС‚Рѕ РІ Р»СЋР±РѕР№ Р°Р»СЊР±РѕРј",
+    title: "Добавлять фото в любой альбом",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "photo_delete_others",
-    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ С„РѕС‚Рѕ",
+    title: "Удалять чужие фото",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 1, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "users_approve",
-    title: "РџРѕРґС‚РІРµСЂР¶РґР°С‚СЊ Р·Р°СЏРІРєРё",
+    title: "Подтверждать заявки",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "info_edit",
-    title: "Р РµРґР°РєС‚РёСЂРѕРІР°С‚СЊ РґРѕРєСѓРјРµРЅС‚С‹ В«РРЅС„РѕСЂРјР°С†РёРёВ»",
+    title: "Редактировать документы «Информации»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "important_grant",
-    title: "Р’С‹РґР°РІР°С‚СЊ РїСЂР°РІРѕ РїРёСЃР°С‚СЊ РІ В«Р’Р°Р¶РЅРѕРµВ»",
+    title: "Выдавать право писать в «Важное»",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "profile_private",
-    title: "Р’РёРґРµС‚СЊ Р·Р°РєСЂС‹С‚С‹Рµ РґР°РЅРЅС‹Рµ РїСЂРѕС„РёР»РµР№",
+    title: "Видеть закрытые данные профилей",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "feed_delete_others",
-    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ РїРѕСЃС‚С‹ Рё РєРѕРјРјРµРЅС‚Р°СЂРёРё",
+    title: "Удалять чужие посты и комментарии",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_delete_others",
-    title: "РЈРґР°Р»СЏС‚СЊ С‡СѓР¶РёРµ СЃРѕРѕР±С‰РµРЅРёСЏ РІ РѕР±С‰РёС… С‡Р°С‚Р°С…",
+    title: "Удалять чужие сообщения в общих чатах",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "chats_manage_general",
-    title: "РњРµРЅСЏС‚СЊ РѕР±С‰РёРµ С‡Р°С‚С‹: С„РѕС‚Рѕ, РЅР°Р·РІР°РЅРёРµ, Р·Р°РєСЂРµРїР»РµРЅРёРµ",
+    title: "Менять общие чаты: фото, название, закрепление",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_assign_all",
-    title: "РЎС‚Р°РІРёС‚СЊ Р·Р°РґР°С‡Рё РІСЃРµРјСѓ РѕС‚СЂСЏРґСѓ",
+    title: "Ставить задачи всему отряду",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_assign_others",
-    title: "РќР°Р·РЅР°С‡Р°С‚СЊ Р·Р°РґР°С‡Рё РґСЂСѓРіРёРј СѓС‡Р°СЃС‚РЅРёРєР°Рј",
+    title: "Назначать задачи другим участникам",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
     id: "tasks_confirm",
-    title: "РџРѕРґС‚РІРµСЂР¶РґР°С‚СЊ РІС‹РїРѕР»РЅРµРЅРёРµ Р·Р°РґР°С‡",
+    title: "Подтверждать выполнение задач",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
 ];
@@ -4880,7 +4880,7 @@ async function adminExportUsers(request: Request, env: Env): Promise<Response> {
     const text = String(v ?? "");
     return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const header = ["ID", "Р¤РРћ", "РџРѕС‡С‚Р°", "РўРµР»РµС„РѕРЅ", "Р РѕР»СЊ", "РЎС‚Р°С‚СѓСЃ", "Р РµРіРёСЃС‚СЂР°С†РёСЏ", "РџРѕСЃР»РµРґРЅРёР№ РІС…РѕРґ", "Р‘Р°РЅ РґРѕ", "РџСЂРёС‡РёРЅР° Р±Р°РЅР°"];
+  const header = ["ID", "ФИО", "Почта", "Телефон", "Роль", "Статус", "Регистрация", "Последний вход", "Бан до", "Причина бана"];
   const lines = [
     header.join(";"),
     ...rows.results.map((u) =>
@@ -5945,7 +5945,7 @@ async function updateRatingEvent(request: Request, env: Env, id: number): Promis
       .bind(id, userId, attendance, num(entry.activity), num(entry.help), num(entry.rules), num(entry.communication))
       .run();
   }
-  await logAdmin(env, me.id, "rating", `РР·РјРµРЅРµРЅРѕ СЃРѕР±С‹С‚РёРµ ${id}: ${date} ${title}`);
+  await logAdmin(env, me.id, "rating", `Изменено событие ${id}: ${date} ${title}`);
   return json({ ok: true, id });
 }
 
