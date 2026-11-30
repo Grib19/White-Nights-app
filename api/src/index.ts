@@ -5494,6 +5494,295 @@ interface ReleaseNote {
 }
 
 // РљР°РєРёРµ С„СѓРЅРєС†РёРё РґРѕСЃС‚СѓРїРЅС‹ СѓС‡Р°СЃС‚РЅРёРєСѓ: РѕРїСѓР±Р»РёРєРѕРІР°РЅРЅС‹Рµ вЂ” РІСЃРµРј, С‚РµСЃС‚РѕРІС‹Рµ вЂ” С‚РѕР»СЊРєРѕ С‚РµСЃС‚РёСЂРѕРІС‰РёРєР°Рј
+// ---------- Воспоминания: книга мероприятий ----------
+const MEMORY_ROOT = "/Белые Ночи/Воспоминания";
+const MEMORY_EMOJIS = ["😍", "🔥", "🎉", "😊", "👍", "❤️", "🤩", "😐"];
+
+async function memoryEditor(request: Request, env: Env): Promise<UserRow | null> {
+  const user = await approvedUser(request, env);
+  if (!user) return null;
+  if (await allowed(env, user, "memories_edit")) return user;
+  const row = await env.DB.prepare("SELECT can_edit_memories FROM users WHERE id = ?").bind(user.id).first<{ can_edit_memories: number }>();
+  return row?.can_edit_memories ? user : null;
+}
+
+async function memoryStyle(env: Env): Promise<Record<string, unknown>> {
+  const raw = await appSetting(env, "memory_style", "");
+  if (!raw) return { bg: "#f6f1e7", text: "#2b2b2b", font: "Georgia", accent: "#f0c96a" };
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+async function memorySpreads(env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT s.id, s.event_id, s.data, s.created_at, e.date, e.title
+         FROM memory_spreads s JOIN rating_events e ON e.id = s.event_id
+        ORDER BY e.date, e.id`,
+    ).all<{ id: number; event_id: number; data: string; created_at: string; date: string; title: string }>()
+  ).results;
+  const ratings = (
+    await env.DB.prepare("SELECT event_id, score, emoji FROM memory_ratings").all<{ event_id: number; score: number; emoji: string }>()
+  ).results;
+  const out = rows.map((r, i) => {
+    const list = ratings.filter((x) => x.event_id === r.event_id);
+    const avg = list.length ? list.reduce((sum, x) => sum + x.score, 0) / list.length : null;
+    const counts = new Map<string, number>();
+    for (const x of list) counts.set(x.emoji, (counts.get(x.emoji) ?? 0) + 1);
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return {
+      id: r.id,
+      event_id: r.event_id,
+      date: r.date,
+      title: r.title,
+      page: 3 + i * 2,
+      avg: avg === null ? null : Math.round(avg * 10) / 10,
+      top_emoji: top,
+      votes: list.length,
+    };
+  });
+  const fonts = (await env.DB.prepare("SELECT name, ref, mime FROM memory_fonts ORDER BY name").all()).results;
+  const templates = (await env.DB.prepare("SELECT id, name, data FROM memory_templates ORDER BY id DESC").all()).results;
+  const editor = await memoryEditor(request, env);
+  let cover: unknown = null;
+  try {
+    cover = JSON.parse(await appSetting(env, "memory_cover", "null"));
+  } catch {
+    cover = null;
+  }
+  return json({ spreads: out, style: await memoryStyle(env), fonts, templates, cover, can_edit: Boolean(editor) });
+}
+
+async function memoryEventList(request: Request, env: Env): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT e.id, e.date, e.title,
+              (SELECT COUNT(*) FROM memory_spreads s WHERE s.event_id = e.id) AS spread
+         FROM rating_events e ORDER BY e.date DESC`,
+    ).all()
+  ).results;
+  return json({ events: rows });
+}
+
+async function memoryCreateSpread(request: Request, env: Env): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const eventId = Number(body.event_id);
+  const event = await env.DB.prepare("SELECT id, date, title FROM rating_events WHERE id = ?").bind(eventId).first<{ id: number; date: string; title: string }>();
+  if (!event) return json({ error: "Мероприятие не найдено" }, 404);
+  const exists = await env.DB.prepare("SELECT id FROM memory_spreads WHERE event_id = ?").bind(eventId).first();
+  let id: number;
+  if (exists) {
+    id = (exists as { id: number }).id;
+  } else {
+    const res = await env.DB.prepare("INSERT INTO memory_spreads (event_id, data, created_by) VALUES (?, '{}', ?)").bind(eventId, me.id).run();
+    id = Number(res.meta.last_row_id);
+    const attendees = (
+      await env.DB.prepare("SELECT user_id FROM rating_entries WHERE event_id = ? AND attendance IN ('present','late')").bind(eventId).all<{ user_id: number }>()
+    ).results.map((r) => r.user_id);
+    if (attendees.length) await notifyUsers(env, attendees, { title: "Новое воспоминание", body: `${event.title}: откройте раздел «Воспоминание»` });
+  }
+  return json({ id });
+}
+
+async function memoryGetSpread(request: Request, env: Env, id: number): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const row = await env.DB.prepare(
+    `SELECT s.id, s.data, s.event_id, e.date, e.title
+       FROM memory_spreads s JOIN rating_events e ON e.id = s.event_id WHERE s.id = ?`,
+  )
+    .bind(id)
+    .first();
+  if (!row) return json({ error: "Разворот не найден" }, 404);
+  const editor = await memoryEditor(request, env);
+  return json({ spread: row, can_edit: Boolean(editor) });
+}
+
+async function memorySaveSpread(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const raw = await request.text();
+  if (raw.length > 2_000_000) return json({ error: "Слишком большой разворот" }, 413);
+  try {
+    JSON.parse(raw);
+  } catch {
+    return json({ error: "Неверные данные" }, 400);
+  }
+  await env.DB.prepare("UPDATE memory_spreads SET data = ?, updated_at = ? WHERE id = ?").bind(raw, new Date().toISOString(), id).run();
+  return json({ ok: true });
+}
+
+async function memoryDeleteSpread(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const row = await env.DB.prepare("SELECT event_id FROM memory_spreads WHERE id = ?").bind(id).first<{ event_id: number }>();
+  if (row) {
+    await env.DB.prepare("DELETE FROM memory_spreads WHERE id = ?").bind(id).run();
+    await memoryDeleteFolder(env, row.event_id);
+  }
+  return json({ ok: true });
+}
+
+async function memoryDeleteFolder(env: Env, eventId: number): Promise<void> {
+  const path = `${MEMORY_ROOT}/${eventId}`;
+  await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}&permanently=true`, {
+    method: "DELETE",
+    headers: yandexHeaders(env),
+  }).catch(() => undefined);
+}
+
+async function memoryUpload(request: Request, env: Env): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const url = new URL(request.url);
+  const kind = url.searchParams.get("kind");
+  const name = (url.searchParams.get("name") ?? "file").replace(/[^\w.\-]+/g, "_").slice(0, 80);
+  const spreadId = Number(url.searchParams.get("spread_id") ?? 0);
+  const mime = (request.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength) return json({ error: "Пустой файл" }, 400);
+
+  if (kind === "font") {
+    if (!/font|woff|ttf|otf/i.test(mime)) return json({ error: "Нужен файл шрифта" }, 400);
+    const path = `${MEMORY_ROOT}/Шрифты/${Date.now()}_${name}`;
+    if (!(await yandexPut(env, path, mime, bytes))) return json({ error: "Не удалось сохранить шрифт" }, 502);
+    await env.DB.prepare("INSERT OR REPLACE INTO memory_fonts (name, ref, mime) VALUES (?, ?, ?)").bind(name, path, mime).run();
+    return json({ ok: true, name, ref: path });
+  }
+
+  if (!spreadId) return json({ error: "Не указан разворот" }, 400);
+  const spread = await env.DB.prepare("SELECT event_id FROM memory_spreads WHERE id = ?").bind(spreadId).first<{ event_id: number }>();
+  if (!spread) return json({ error: "Разворот не найден" }, 404);
+  const ext = (name.match(/\.[A-Za-z0-9]+$/)?.[0] ?? ".bin").toLowerCase();
+  const path = `${MEMORY_ROOT}/${spread.event_id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
+  if (!(await yandexPut(env, path, mime, bytes))) return json({ error: "Не удалось сохранить файл" }, 502);
+  return json({ ok: true, ref: path, mime });
+}
+
+async function memoryFile(request: Request, env: Env): Promise<Response> {
+  let user = await approvedUser(request, env);
+  if (!user) {
+    const token = new URL(request.url).searchParams.get("token") ?? "";
+    if (token) {
+      const row = await env.DB.prepare(
+        "SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+      )
+        .bind(await sha256Hex(token), new Date().toISOString())
+        .first();
+      user = (row as typeof user) ?? null;
+    }
+  }
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const path = new URL(request.url).searchParams.get("path") ?? "";
+  if (!path.startsWith(MEMORY_ROOT)) return json({ error: "Неверный путь" }, 400);
+  const href = await yandexDownloadHref(env, path);
+  if (!href) return json({ error: "Не найдено" }, 404);
+  const res = await fetch(href);
+  if (!res.ok) return json({ error: "Не удалось скачать" }, 502);
+  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+  const type = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".woff2" ? "font/woff2" : ext === ".woff" ? "font/woff" : ext === ".ttf" ? "font/ttf" : ext === ".otf" ? "font/otf" : "application/octet-stream";
+  return new Response(res.body, { headers: { "content-type": type, "cache-control": "private, max-age=86400", ...CORS } });
+}
+
+async function memorySaveStyle(request: Request, env: Env): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  if (body.style && typeof body.style === "object") {
+    await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('memory_style', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(JSON.stringify(body.style)).run();
+  }
+  if (body.cover && typeof body.cover === "object") {
+    await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('memory_cover', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(JSON.stringify(body.cover)).run();
+  }
+  if (body.template && typeof body.template === "object" && body.template.name) {
+    await env.DB.prepare("INSERT INTO memory_templates (name, data) VALUES (?, ?)").bind(String(body.template.name).slice(0, 100), JSON.stringify(body.template)).run();
+  }
+  return json({ ok: true });
+}
+
+async function memoryDeleteTemplate(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  await env.DB.prepare("DELETE FROM memory_templates WHERE id = ?").bind(id).run();
+  return json({ ok: true });
+}
+
+async function memoryRate(request: Request, env: Env, eventId: number): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const attended = await env.DB.prepare("SELECT 1 AS ok FROM rating_entries WHERE event_id = ? AND user_id = ? AND attendance IN ('present','late')")
+    .bind(eventId, user.id)
+    .first();
+  if (!attended) return json({ error: "Вы не были на этом мероприятии" }, 403);
+  const body = await readJson(request);
+  const score = Math.max(1, Math.min(10, Number(body.score) || 0));
+  const emoji = MEMORY_EMOJIS.includes(String(body.emoji)) ? String(body.emoji) : MEMORY_EMOJIS[0];
+  if (!score) return json({ error: "Поставьте оценку от 1 до 10" }, 400);
+  await env.DB.prepare(
+    `INSERT INTO memory_ratings (event_id, user_id, score, emoji, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(event_id, user_id) DO UPDATE SET score = excluded.score, emoji = excluded.emoji, updated_at = excluded.updated_at`,
+  )
+    .bind(eventId, user.id, score, emoji, new Date().toISOString())
+    .run();
+  return json({ ok: true });
+}
+
+async function memoryPending(request: Request, env: Env): Promise<Response> {
+  const user = await approvedUser(request, env);
+  if (!user) return json({ error: "Нужен вход" }, 401);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT e.id, e.date, e.title FROM rating_events e JOIN rating_entries en ON en.event_id = e.id
+        WHERE en.user_id = ? AND en.attendance IN ('present','late')
+          AND NOT EXISTS (SELECT 1 FROM memory_ratings r WHERE r.event_id = e.id AND r.user_id = ?)
+        ORDER BY e.date DESC`,
+    )
+      .bind(user.id, user.id)
+      .all()
+  ).results;
+  return json({ events: rows });
+}
+
+async function memoryRatingsList(request: Request, env: Env, eventId: number): Promise<Response> {
+  const me = await memoryEditor(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT r.score, r.emoji, r.updated_at, u.full_name FROM memory_ratings r JOIN users u ON u.id = r.user_id
+        WHERE r.event_id = ? ORDER BY r.updated_at DESC`,
+    )
+      .bind(eventId)
+      .all()
+  ).results;
+  return json({ ratings: rows, emojis: MEMORY_EMOJIS });
+}
+
+async function memoryEditors(request: Request, env: Env): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (await env.DB.prepare("SELECT id, full_name, can_edit_memories FROM users WHERE status = 'approved' ORDER BY full_name").all()).results;
+  return json({ users: rows });
+}
+
+async function memorySetEditor(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await moderator(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  await env.DB.prepare("UPDATE users SET can_edit_memories = ? WHERE id = ?").bind(body.allow === true ? 1 : 0, id).run();
+  return json({ ok: true });
+}
+
 async function viewerFlags(env: Env, user: UserRow): Promise<Record<string, string>> {
   const rows = (await env.DB.prepare("SELECT id, state FROM feature_flags").all<{ id: string; state: FlagState }>()).results;
   const out: Record<string, string> = {};
@@ -6003,6 +6292,11 @@ async function deleteRatingEvent(request: Request, env: Env, id: number): Promis
   const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
+  const spread = await env.DB.prepare("SELECT id FROM memory_spreads WHERE event_id = ?").bind(id).first<{ id: number }>();
+  if (spread) {
+    await env.DB.prepare("DELETE FROM memory_spreads WHERE id = ?").bind(spread.id).run();
+    await memoryDeleteFolder(env, id);
+  }
   await env.DB.prepare("DELETE FROM rating_events WHERE id = ?").bind(id).run();
   await logAdmin(env, me.id, "rating", `РЈРґР°Р»РµРЅРѕ СЃРѕР±С‹С‚РёРµ ${id}`);
   return json({ ok: true });
@@ -6437,6 +6731,24 @@ export default {
       const treasuryMatch = path.match(/^\/api\/treasury\/(\d+)$/);
       if (method === "DELETE" && treasuryMatch) return await deleteTreasury(request, env, Number(treasuryMatch[1]));
       if (method === "GET" && path === "/api/version") return await publicVersion(env);
+      if (method === "GET" && path === "/api/memories") return await memorySpreads(request, env);
+      if (method === "GET" && path === "/api/memories/events") return await memoryEventList(request, env);
+      if (method === "POST" && path === "/api/memories/spreads") return await memoryCreateSpread(request, env);
+      const memSpreadMatch = path.match(/^\/api\/memories\/spreads\/(\d+)$/);
+      if (method === "GET" && memSpreadMatch) return await memoryGetSpread(request, env, Number(memSpreadMatch[1]));
+      if (method === "PUT" && memSpreadMatch) return await memorySaveSpread(request, env, Number(memSpreadMatch[1]));
+      if (method === "DELETE" && memSpreadMatch) return await memoryDeleteSpread(request, env, Number(memSpreadMatch[1]));
+      if (method === "POST" && path === "/api/memories/upload") return await memoryUpload(request, env);
+      if (method === "GET" && path === "/api/memories/file") return await memoryFile(request, env);
+      if (method === "PUT" && path === "/api/memories/style") return await memorySaveStyle(request, env);
+      const memRateMatch = path.match(/^\/api\/memories\/ratings\/(\d+)$/);
+      if (method === "POST" && memRateMatch) return await memoryRate(request, env, Number(memRateMatch[1]));
+      if (method === "GET" && memRateMatch) return await memoryRatingsList(request, env, Number(memRateMatch[1]));
+      if (method === "GET" && path === "/api/memories/pending") return await memoryPending(request, env);
+      if (method === "GET" && path === "/api/committee/memories-editors") return await memoryEditors(request, env);
+      const memEditorMatch = path.match(/^\/api\/committee\/memories-editors\/(\d+)$/);
+      if (method === "POST" && memEditorMatch) return await memorySetEditor(request, env, Number(memEditorMatch[1]));
+
       return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
     } catch (err) {
       // РџРѕРґСЂРѕР±РЅРѕСЃС‚Рё РЅРµ РѕС‚РґР°С‘Рј РІ РѕС‚РІРµС‚Рµ, РЅРѕ РїРёС€РµРј РІ Р¶СѓСЂРЅР°Р» Cloudflare (npx wrangler tail)

@@ -13,6 +13,7 @@ import { TasksPage } from "./pages/TasksPage";
 import { GalleryPage } from "./pages/GalleryPage";
 import { AdminPage } from "./pages/AdminPage";
 import { RatingPage } from "./pages/RatingPage";
+import { MemoriesPage } from "./pages/MemoriesPage";
 import { UsersPanel } from "./pages/UsersPanel";
 import { TabIcon } from "./TabIcon";
 
@@ -342,15 +343,10 @@ export function App() {
               }}
             />}
             {tab === "gallery" && <GalleryPage viewer={user} />}
-            {tab === "memories" && (
-              <section>
-                <h2 style={{ marginTop: 0 }}>Воспоминания</h2>
-                <p style={{ color: colors.gray }}>Раздел пока пустой — скоро здесь появятся воспоминания отряда.</p>
-              </section>
-            )}
+            {tab === "memories" && <MemoriesPage viewer={user} onClose={() => setTab("feed")} />}
             {tab === "info" && <InfoPage viewer={user} />}
             {tab === "music" && <MusicPage viewer={user} />}
-            {tab === "committee" && isCommittee && <CommitteePage viewer={user} onChanged={refreshPending} />}
+            {tab === "committee" && isCommittee && <CommitteePage viewer={user} onChanged={refreshPending} onOpenMemories={() => setTab("memories")} />}
             {tab === "rating" && <RatingPage viewer={user} />}
             {tab === "admin" && user.is_admin && <AdminPage viewer={user} />}
           </div>
@@ -462,10 +458,10 @@ export function App() {
 }
 
 // Список заявок на подтверждение (только для комсостава)
-function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => void }) {
+function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; onChanged: () => void; onOpenMemories: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
-  const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast" | "treasury">("users");
+  const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast" | "treasury" | "memories">("users");
   const [reports, setReports] = useState<
     { id: number; target_type: string; target_id: number; reason: string; status: string; created_at: string; reporter: string; preview?: string }[]
   >([]);
@@ -488,6 +484,9 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
   const [trTitle, setTrTitle] = useState("");
   const [trComment, setTrComment] = useState("");
   const [trNote, setTrNote] = useState("");
+  const [memEvents, setMemEvents] = useState<{ id: number; date: string; title: string; spread: number }[]>([]);
+  const [memUsers, setMemUsers] = useState<{ id: number; full_name: string; can_edit_memories: number }[]>([]);
+  const [memNote, setMemNote] = useState("");
   const [trMonth, setTrMonth] = useState(new Date().getMonth() + 1);
   const [trYear, setTrYear] = useState(2026);
 
@@ -525,6 +524,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     if (tab === "reports") void loadReports();
     if (tab === "broadcast") void loadTemplate();
     if (tab === "treasury") void loadTreasury();
+    if (tab === "memories") void loadMemoriesAdmin();
   }, [tab]);
 
   async function decide(id: number, action: "approve" | "reject", role = "candidate") {
@@ -541,6 +541,12 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
       setMessage(action === "delete" ? "Удалено" : "Жалоба отклонена");
       await loadReports();
     } else setMessage(data.error ?? "Не получилось");
+  }
+
+  async function loadMemoriesAdmin() {
+    const [e, u] = await Promise.all([request("/api/memories/events"), request("/api/committee/memories-editors")]);
+    if (e.status === 200) setMemEvents(e.data.events ?? []);
+    if (u.status === 200) setMemUsers(u.data.users ?? []);
   }
 
   async function sendBroadcast() {
@@ -586,6 +592,7 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
     ...(flags.committee_reports ? ([["reports", `Жалобы${testMark("committee_reports")}`]] as [typeof tab, string][]) : []),
     ...(flags.committee_broadcast ? ([["broadcast", `Рассылка${testMark("committee_broadcast")}`]] as [typeof tab, string][]) : []),
     ...(flags.treasury ? ([["treasury", `Казна${testMark("treasury")}`]] as [typeof tab, string][]) : []),
+    ...(flags.memories ? ([["memories", "Воспоминания"]] as [typeof tab, string][]) : []),
   ];
 
   return (
@@ -808,6 +815,69 @@ function CommitteePage({ viewer, onChanged }: { viewer: User; onChanged: () => v
           {bcNote && <p style={{ color: colors.yellow }}>{bcNote}</p>}
         </div>
       )}
+      {tab === "memories" && (
+        <div style={{ ...card }}>
+          <b>Развороты воспоминаний</b>
+          <p style={{ color: colors.gray, fontSize: 14 }}>
+            Выберите прошедшее мероприятие — для него создастся разворот в книге.
+          </p>
+          {memNote && <p style={{ color: colors.yellow }}>{memNote}</p>}
+          <div style={{ marginBottom: 10 }}>
+            {memEvents.length === 0 && <div style={{ color: colors.gray }}>Мероприятий в статистике нет.</div>}
+            {memEvents.map((e) => (
+              <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                <span>
+                  {e.date} · {e.title}
+                </span>
+                <span style={{ display: "flex", gap: 6 }}>
+                  {e.spread ? (
+                    <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={onOpenMemories}>
+                      Открыть книгу
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      style={{ ...tabButton(false), padding: "4px 10px" }}
+                      onClick={() =>
+                        request("/api/memories/spreads", "POST", { event_id: e.id }).then(({ status, data }) => {
+                          if (status === 200) {
+                            setMemNote("Разворот создан");
+                            void loadMemoriesAdmin();
+                          } else setMemNote(data.error ?? "Не получилось");
+                        })
+                      }
+                    >
+                      Создать разворот
+                    </button>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <b>Кто может редактировать</b>
+          <div style={{ color: colors.gray, fontSize: 13, marginTop: 2 }}>
+            Комсостав может отдельно разрешить участнику создавать и редактировать развороты.
+          </div>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 6 }}>
+            {memUsers.map((u) => (
+              <label key={u.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(u.can_edit_memories)}
+                  onChange={(e) =>
+                    request(`/api/committee/memories-editors/${u.id}`, "POST", { allow: e.target.checked }).then(({ status }) => {
+                      if (status === 200) void loadMemoriesAdmin();
+                    })
+                  }
+                />
+                {u.full_name}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
     </section>
   );
 }
