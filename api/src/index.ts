@@ -5516,7 +5516,7 @@ async function memoryStyle(env: Env): Promise<Record<string, unknown>> {
   }
 }
 
-async function memorySpreads(env: Env): Promise<Response> {
+async function memorySpreads(request: Request, env: Env): Promise<Response> {
   const user = await approvedUser(request, env);
   if (!user) return json({ error: "Нужен вход" }, 401);
   const rows = (
