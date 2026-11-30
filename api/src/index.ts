@@ -385,7 +385,7 @@ async function listProfiles(request: Request, env: Env): Promise<Response> {
   const rows = await env.DB.prepare(
     `SELECT u.id, u.full_name, u.role, p.username, p.position, p.photo_id
        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-      WHERE u.status = 'approved'
+      WHERE u.status = 'approved' AND u.hidden = 0
       ORDER BY u.full_name`,
   ).all();
   return json({ users: rows.results });
@@ -4263,7 +4263,8 @@ type FeatureId =
   | "tasks_assign_others"
   | "tasks_assign_all"
   | "tasks_confirm"
-  | "rating_edit";
+  | "rating_edit"
+  | "memories_edit";
 
 interface FeatureDef {
   id: FeatureId;
@@ -4348,6 +4349,11 @@ const FEATURES: FeatureDef[] = [
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
+    id: "memories_edit",
+    title: "Создавать и редактировать воспоминания",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
+  },
+  {
     id: "rating_edit",
     title: "Создавать и редактировать события статистики",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
@@ -4366,6 +4372,10 @@ function isAdminUser(env: Env, user: UserRow): boolean {
 // РџСЂР°РІРѕ СЂРѕР»Рё РЅР° С„СѓРЅРєС†РёСЋ: Р°РґРјРёРЅ РјРѕР¶РµС‚ РІСЃС‘, РґР°Р»СЊС€Рµ вЂ” РїРµСЂРµРѕРїСЂРµРґРµР»РµРЅРёРµ РёР· Р±Р°Р·С‹ РёР»Рё Р·РЅР°С‡РµРЅРёРµ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ
 async function allowed(env: Env, user: UserRow, feature: FeatureId): Promise<boolean> {
   if (isAdminUser(env, user)) return true;
+  const personal = await env.DB.prepare("SELECT allowed FROM user_permissions WHERE user_id = ? AND feature = ?")
+    .bind(user.id, feature)
+    .first<{ allowed: number }>();
+  if (personal) return personal.allowed === 1;
   const row = await env.DB.prepare("SELECT allowed FROM role_permissions WHERE role = ? AND feature = ?")
     .bind(user.role, feature)
     .first<{ allowed: number }>();
@@ -4386,12 +4396,51 @@ async function adminUser(request: Request, env: Env): Promise<UserRow | null> {
   return user;
 }
 
+async function adminTestUsers(request: Request, env: Env): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const rows = (
+    await env.DB.prepare("SELECT id, full_name, email, role, status FROM users WHERE hidden = 1 ORDER BY id").all()
+  ).results;
+  return json({ users: rows });
+}
+
+async function adminUserPermissions(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const target = await env.DB.prepare("SELECT id, full_name, role FROM users WHERE id = ?").bind(id).first();
+  if (!target) return json({ error: "Участник не найден" }, 404);
+  const rows = (await env.DB.prepare("SELECT feature, allowed FROM user_permissions WHERE user_id = ?").bind(id).all<{ feature: string; allowed: number }>()).results;
+  const overrides: Record<string, number> = {};
+  for (const row of rows) overrides[row.feature] = row.allowed;
+  return json({ user: target, features: FEATURES.map((f) => ({ id: f.id, title: f.title })), overrides });
+}
+
+async function adminSetUserPermission(request: Request, env: Env, id: number): Promise<Response> {
+  const me = await adminUser(request, env);
+  if (!me) return json({ error: "Нет доступа" }, 403);
+  const body = await readJson(request);
+  const feature = String(body.feature ?? "");
+  if (!FEATURES.some((f) => f.id === feature)) return json({ error: "Неизвестная функция" }, 400);
+  if (body.allowed === null || body.allowed === undefined) {
+    await env.DB.prepare("DELETE FROM user_permissions WHERE user_id = ? AND feature = ?").bind(id, feature).run();
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO user_permissions (user_id, feature, allowed) VALUES (?, ?, ?) ON CONFLICT(user_id, feature) DO UPDATE SET allowed = excluded.allowed",
+    )
+      .bind(id, feature, body.allowed ? 1 : 0)
+      .run();
+  }
+  await logAdmin(env, me.id, "permissions", `Личные права ${id}: ${feature}`);
+  return json({ ok: true });
+}
+
 async function adminPanel(request: Request, env: Env): Promise<Response> {
   const me = await adminUser(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
 
   const users = (
-    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users ORDER BY id")
+    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at FROM users WHERE hidden = 0 ORDER BY id")
       .all<UserRow>()
   ).results;
 
@@ -4850,7 +4899,7 @@ async function adminExportUsers(request: Request, env: Env): Promise<Response> {
   const rows = await env.DB.prepare(
     `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.status, u.created_at, u.banned_until, u.ban_reason,
             (SELECT MAX(l.created_at) FROM login_events l WHERE l.user_id = u.id) AS last_login
-       FROM users u ORDER BY u.id`,
+       FROM users u WHERE u.hidden = 0 ORDER BY u.id`,
   ).all<{
     id: number;
     email: string;
@@ -6401,7 +6450,7 @@ async function committeeUsers(request: Request, env: Env): Promise<Response> {
   const me = await committeeActor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
-    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at, banned_until, ban_reason FROM users ORDER BY id").all<UserRow>()
+    await env.DB.prepare("SELECT id, email, phone, full_name, role, status, created_at, banned_until, ban_reason FROM users WHERE hidden = 0 ORDER BY id").all<UserRow>()
   ).results;
   return json({
     users: rows.map((u) => ({
@@ -6760,6 +6809,10 @@ export default {
       const memEditorMatch = path.match(/^\/api\/committee\/memories-editors\/(\d+)$/);
       if (method === "POST" && memEditorMatch) return await memorySetEditor(request, env, Number(memEditorMatch[1]));
 
+      if (method === "GET" && path === "/api/admin/test-users") return await adminTestUsers(request, env);
+      const userPermMatch = path.match(/^\/api\/admin\/user-permissions\/(\d+)$/);
+      if (method === "GET" && userPermMatch) return await adminUserPermissions(request, env, Number(userPermMatch[1]));
+      if (method === "PUT" && userPermMatch) return await adminSetUserPermission(request, env, Number(userPermMatch[1]));
       return json({ error: "РќРµ РЅР°Р№РґРµРЅРѕ" }, 404);
     } catch (err) {
       // РџРѕРґСЂРѕР±РЅРѕСЃС‚Рё РЅРµ РѕС‚РґР°С‘Рј РІ РѕС‚РІРµС‚Рµ, РЅРѕ РїРёС€РµРј РІ Р¶СѓСЂРЅР°Р» Cloudflare (npx wrangler tail)

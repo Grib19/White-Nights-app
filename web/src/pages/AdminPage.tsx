@@ -121,6 +121,9 @@ export function AdminPage({ viewer }: { viewer: User }) {
   const [publishFlags, setPublishFlags] = useState<string[]>([]);
   const [publishNotes, setPublishNotes] = useState<{ text: string; audience: string }[]>([{ text: "", audience: "all" }]);
   const [publishNote, setPublishNote] = useState("");
+  const [testUsers, setTestUsers] = useState<{ id: number; full_name: string; email: string; role: string }[]>([]);
+  const [permUserId, setPermUserId] = useState("");
+  const [permData, setPermData] = useState<{ features: { id: string; title: string }[]; overrides: Record<string, number> } | null>(null);
 
   async function load() {
     try {
@@ -244,6 +247,11 @@ export function AdminPage({ viewer }: { viewer: User }) {
   }
 
   useEffect(() => {
+    if (tab === "matrix") {
+      request("/api/admin/test-users").then(({ status, data: d }) => {
+        if (status === 200) setTestUsers(d.users ?? []);
+      });
+    }
     if (tab === "testing") void loadTesting();
     if (tab === "content") void loadContent();
     if (tab === "matrix") void loadPresets();
@@ -411,6 +419,65 @@ export function AdminPage({ viewer }: { viewer: User }) {
               ))}
             </tbody>
           </table>
+
+          <div style={{ marginTop: 14, borderTop: `1px solid ${colors.field}`, paddingTop: 10 }}>
+            <b>Личные права участника</b>
+            <div style={{ color: colors.gray, fontSize: 13, marginTop: 2 }}>
+              Индивидуальные права для тестового аккаунта: «как у роли», «1» или «0».
+            </div>
+            <select
+              style={{ ...input, marginTop: 6, width: 320 }}
+              value={permUserId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setPermUserId(id);
+                setPermData(null);
+                if (id) {
+                  request(`/api/admin/user-permissions/${id}`).then(({ status, data: d }) => {
+                    if (status === 200) setPermData(d);
+                  });
+                }
+              }}
+            >
+              <option value="">Выберите участника</option>
+              {testUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name} ({u.email})
+                </option>
+              ))}
+            </select>
+            {permData && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 6, marginTop: 8 }}>
+                {permData.features.map((f) => {
+                  const value = permData.overrides[f.id] === undefined ? "role" : permData.overrides[f.id] ? "1" : "0";
+                  return (
+                    <label key={f.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", fontSize: 13 }}>
+                      {f.title}
+                      <select
+                        style={{ ...input, width: 120, marginBottom: 0 }}
+                        value={value}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          request(`/api/admin/user-permissions/${permUserId}`, "PUT", {
+                            feature: f.id,
+                            allowed: v === "role" ? null : v === "1",
+                          }).then(({ status }) => {
+                            if (status === 200) {
+                              request(`/api/admin/user-permissions/${permUserId}`).then(({ data: d }) => setPermData(d));
+                            }
+                          });
+                        }}
+                      >
+                        <option value="role">Как у роли</option>
+                        <option value="1">1</option>
+                        <option value="0">0</option>
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div style={{ marginTop: 14, borderTop: `1px solid ${colors.field}`, paddingTop: 10 }}>
             <b>Шаблоны прав</b>
