@@ -2166,11 +2166,12 @@ function MentionText({ text, onMention }: { text: string; onMention: (name: stri
 }
 
 // Профиль участника, открытый по @юзернейму
-function ProfileModal({ username, onClose }: { username: string; onClose: () => void }) {
+function ProfileModal({ username, userId, onClose }: { username?: string; userId?: number; onClose: () => void }) {
   const [profile, setProfile] = useState<Record<string, string | null> | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    request(`/api/profiles/by-username/${encodeURIComponent(username)}`).then(({ status, data }) => {
+    const url = userId ? `/api/profiles/${userId}` : `/api/profiles/by-username/${encodeURIComponent(username ?? "")}`;
+    request(url).then(({ status, data }) => {
       if (status === 200) setProfile(data.profile);
       else setErr(data.error ?? "Не удалось открыть профиль");
     });
@@ -2181,10 +2182,10 @@ function ProfileModal({ username, onClose }: { username: string; onClose: () => 
       {profile && (
         <div style={{ textAlign: "center" }}>
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <ChatAvatar photoId={profile.photo_id ?? null} title={profile.full_name ?? username} size={96} />
+            <ChatAvatar photoId={profile.photo_id ?? null} title={profile.full_name ?? username ?? ""} size={96} />
           </div>
           <div style={{ fontSize: 20, fontWeight: "bold", marginTop: 10, color: "#f5f5f5" }}>{profile.full_name}</div>
-          <div style={{ color: colors.gray }}>@{username}</div>
+          <div style={{ color: colors.gray }}>@{profile.username ?? username ?? ""}</div>
           {profile.position && <div style={{ color: "#f5f5f5", marginTop: 8 }}>{profile.position}</div>}
         </div>
       )}
@@ -3603,6 +3604,7 @@ function ChatInfoPanel({
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<MediaTab>("members");
   const [media, setMedia] = useState<MediaItem[]>([]);
+  const [profileId, setProfileId] = useState<number | null>(null);
 
   async function loadMembers() {
     const { status, data } = await request(`/api/chats/${chat.id}/members`);
@@ -3788,7 +3790,14 @@ function ChatInfoPanel({
           const isCreator = chat.created_by === m.id;
           return (
             <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: `1px solid ${colors.field}` }}>
-              <ChatAvatar photoId={m.photo_id} title={m.full_name} size={36} />
+              <button
+                type="button"
+                onClick={() => setProfileId(m.id)}
+                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}
+                title="Открыть профиль"
+              >
+                <ChatAvatar photoId={m.photo_id} title={m.full_name} size={36} />
+              </button>
               <span style={{ fontWeight: m.id === viewer.id ? "bold" : "normal" }}>
                 {m.full_name}
                 {m.id === viewer.id ? " (вы)" : ""}
@@ -3802,6 +3811,7 @@ function ChatInfoPanel({
             </div>
           );
         })}
+        {profileId && <ProfileModal userId={profileId} onClose={() => setProfileId(null)} />}
       </div>
       )}
     </div>
