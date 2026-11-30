@@ -4262,7 +4262,8 @@ type FeatureId =
   | "chats_manage_general"
   | "tasks_assign_others"
   | "tasks_assign_all"
-  | "tasks_confirm";
+  | "tasks_confirm"
+  | "rating_edit";
 
 interface FeatureDef {
   id: FeatureId;
@@ -4344,6 +4345,11 @@ const FEATURES: FeatureDef[] = [
   {
     id: "tasks_assign_others",
     title: "Назначать задачи другим участникам",
+    defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
+  },
+  {
+    id: "rating_edit",
+    title: "Создавать и редактировать события статистики",
     defaults: { candidate: 0, fighter: 0, master: 1, commissar: 1, commander: 1, press: 0, ex_commander: 0, ex_commissar: 0, ex_master: 0 },
   },
   {
@@ -5905,7 +5911,7 @@ async function getRatingUser(request: Request, env: Env, userId: number): Promis
 }
 
 async function getRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
-  const me = await moderator(request, env);
+  const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const event = await env.DB.prepare("SELECT id, date, title FROM rating_events WHERE id = ?").bind(id).first();
   if (!event) return json({ error: "РЎРѕР±С‹С‚РёРµ РЅРµ РЅР°Р№РґРµРЅРѕ" }, 404);
@@ -5920,7 +5926,7 @@ async function getRatingEvent(request: Request, env: Env, id: number): Promise<R
 }
 
 async function updateRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
-  const me = await moderator(request, env);
+  const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const date = str(body.date, 10);
@@ -5950,7 +5956,7 @@ async function updateRatingEvent(request: Request, env: Env, id: number): Promis
 }
 
 async function listRatingEvents(request: Request, env: Env): Promise<Response> {
-  const me = await moderator(request, env);
+  const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const rows = (
     await env.DB.prepare(
@@ -5963,7 +5969,7 @@ async function listRatingEvents(request: Request, env: Env): Promise<Response> {
 }
 
 async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
-  const me = await moderator(request, env);
+  const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   const body = await readJson(request);
   const date = str(body.date, 10);
@@ -5994,7 +6000,7 @@ async function saveRatingEvent(request: Request, env: Env): Promise<Response> {
 }
 
 async function deleteRatingEvent(request: Request, env: Env, id: number): Promise<Response> {
-  const me = await moderator(request, env);
+  const me = await ratingEditor(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);
   await env.DB.prepare("DELETE FROM rating_entries WHERE event_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM rating_events WHERE id = ?").bind(id).run();
@@ -6003,6 +6009,12 @@ async function deleteRatingEvent(request: Request, env: Env, id: number): Promis
 }
 
 // ---------- РљР°Р·РЅР° РѕС‚СЂСЏРґР° ----------
+async function ratingEditor(request: Request, env: Env): Promise<UserRow | null> {
+  const user = await approvedUser(request, env);
+  if (!user) return null;
+  return (await allowed(env, user, "rating_edit")) ? user : null;
+}
+
 async function listTreasury(request: Request, env: Env): Promise<Response> {
   const me = await moderator(request, env);
   if (!me) return json({ error: "РќРµС‚ РґРѕСЃС‚СѓРїР°" }, 403);

@@ -67,7 +67,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
   const [eventTitle, setEventTitle] = useState("");
   const [rows, setRows] = useState<Record<number, { attendance: string; activity: string; help: string; rules: string; communication: string }>>({});
 
-  const committee = viewer.is_admin || ["master", "commissar", "commander"].includes(viewer.role);
+  const canEdit = viewer.is_admin || viewer.permissions?.rating_edit === true;
   const [personId, setPersonId] = useState<number | null>(null);
   const [person, setPerson] = useState<PersonData | null>(null);
   const [personErr, setPersonErr] = useState("");
@@ -83,8 +83,8 @@ export function RatingPage({ viewer }: { viewer: User }) {
   }
 
   async function loadCommittee() {
-    if (!committee) return;
-    const [u, e] = await Promise.all([request("/api/committee/users"), request("/api/rating/events")]);
+    if (!canEdit) return;
+    const [u, e] = await Promise.all([request("/api/canEdit/users"), request("/api/rating/events")]);
     if (u.status === 200) setUsers(u.data.users ?? []);
     if (e.status === 200) setEvents(e.data.events ?? []);
   }
@@ -275,7 +275,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
             )}
           </div>
 
-          {committee && (
+          {canEdit && (
             <div style={{ ...card }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <b>События</b>
