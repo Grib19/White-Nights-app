@@ -5640,6 +5640,13 @@ async function memoryDeleteFolder(env: Env, eventId: number): Promise<void> {
   }).catch(() => undefined);
 }
 
+async function memoryMkdir(env: Env, path: string): Promise<void> {
+  await fetch(`${YANDEX_API}/resources?path=${encodeURIComponent(yandexDiskPath(path))}`, {
+    method: "PUT",
+    headers: yandexHeaders(env),
+  }).catch(() => undefined);
+}
+
 async function memoryUpload(request: Request, env: Env): Promise<Response> {
   const me = await memoryEditor(request, env);
   if (!me) return json({ error: "Нет доступа" }, 403);
@@ -5653,6 +5660,8 @@ async function memoryUpload(request: Request, env: Env): Promise<Response> {
 
   if (kind === "font") {
     if (!/font|woff|ttf|otf/i.test(mime)) return json({ error: "Нужен файл шрифта" }, 400);
+    await memoryMkdir(env, MEMORY_ROOT);
+    await memoryMkdir(env, `${MEMORY_ROOT}/Шрифты`);
     const path = `${MEMORY_ROOT}/Шрифты/${Date.now()}_${name}`;
     if (!(await yandexPut(env, path, mime, bytes))) return json({ error: "Не удалось сохранить шрифт" }, 502);
     await env.DB.prepare("INSERT OR REPLACE INTO memory_fonts (name, ref, mime) VALUES (?, ?, ?)").bind(name, path, mime).run();
@@ -5663,6 +5672,8 @@ async function memoryUpload(request: Request, env: Env): Promise<Response> {
   const spread = await env.DB.prepare("SELECT event_id FROM memory_spreads WHERE id = ?").bind(spreadId).first<{ event_id: number }>();
   if (!spread) return json({ error: "Разворот не найден" }, 404);
   const ext = (name.match(/\.[A-Za-z0-9]+$/)?.[0] ?? ".bin").toLowerCase();
+  await memoryMkdir(env, MEMORY_ROOT);
+  await memoryMkdir(env, `${MEMORY_ROOT}/${spread.event_id}`);
   const path = `${MEMORY_ROOT}/${spread.event_id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
   if (!(await yandexPut(env, path, mime, bytes))) return json({ error: "Не удалось сохранить файл" }, 502);
   return json({ ok: true, ref: path, mime });
