@@ -64,8 +64,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
   const fileRef = useRef<HTMLInputElement | null>(null);
   const fontRef = useRef<HTMLInputElement | null>(null);
 
-  const tocPage = 1;
-  const spreadIndex = page - 2;
+  const spreadIndex = page - 1;
   const current = spreadIndex >= 0 && spreadIndex < spreads.length ? spreads[spreadIndex] : null;
   const pageData: PageData = current ? spreadData[current.id] ?? emptyPage() : cover;
 
@@ -113,7 +112,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
         if (editing) setEditing(false);
         else onClose();
       }
-      if (e.key === "ArrowRight") setPage((p) => Math.min(spreads.length + 1, p + 1));
+      if (e.key === "ArrowRight") setPage((p) => Math.min(spreads.length, p + 1));
       if (e.key === "ArrowLeft") setPage((p) => Math.max(0, p - 1));
     };
     window.addEventListener("keydown", onKey);
@@ -294,8 +293,21 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       data = cover;
       caption = "Обложка";
     } else if (index === 1) {
-      data = { bg: "#f6f1e7", els: [] };
-      caption = "Содержание";
+      ctx.fillStyle = "#f6f1e7";
+      ctx.fillRect(0, 0, PAGE, PAGE);
+      ctx.fillStyle = "#2b2b2b";
+      ctx.font = "34px Georgia";
+      ctx.fillText("Содержание", 40, 70);
+      ctx.font = "20px Georgia";
+      spreads.forEach((sp, i) => {
+        ctx.fillText(`${sp.title} · ${sp.date}`, 40, 130 + i * 34);
+        ctx.fillText(`стр. ${sp.page}`, PAGE - 120, 130 + i * 34);
+      });
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = "memory-2.png";
+      a.click();
+      return;
     } else {
       const s = spreads[index - 2];
       data = spreadData[s.id] ?? emptyPage();
@@ -378,49 +390,58 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
         <div style={{ background: "#f6f1e7", borderRadius: 8, padding: 10, boxShadow: "0 12px 40px rgba(0,0,0,0.5)", transition: "transform 0.25s", transform: editing ? "scale(0.98)" : "scale(1)" }}>
           {loading ? (
             <div style={{ width: 480, height: 480, display: "flex", alignItems: "center", justifyContent: "center", color: "#666" }}>Загружаю книгу…</div>
-          ) : page === tocPage ? (
-            <div style={{ width: 480, minHeight: 480, padding: 18, color: "#2b2b2b", fontFamily: "Georgia" }}>
-              <b style={{ fontSize: 24 }}>Содержание</b>
-              <div style={{ marginTop: 12 }}>
-                {spreads.length === 0 && <div>Разворотов пока нет.</div>}
-                {spreads.map((s, i) => (
-                  <div key={s.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderBottom: "1px solid #d9cfbc", cursor: "pointer" }} onClick={() => setPage(2 + i)}>
-                    <span>
-                      <b>{s.title}</b> <span style={{ color: "#7a6a54" }}>{s.date}</span>
-                    </span>
-                    <span>стр. {s.page}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
           ) : (
-            <div>
-              <canvas
-                ref={canvasRef}
-                width={PAGE}
-                height={PAGE}
-                onPointerDown={onDown}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                onPointerLeave={onUp}
-                style={{ width: 480, height: 480, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
-              />
-              {current && current.avg !== null && (
-                <div style={{ marginTop: 6, fontSize: 15, color: "#2b2b2b" }}>
-                  {current.top_emoji} {current.avg} из 10 <span style={{ color: "#7a6a54" }}>({current.votes})</span>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <div>
+                <canvas
+                  ref={canvasRef}
+                  width={PAGE}
+                  height={PAGE}
+                  onPointerDown={onDown}
+                  onPointerMove={onMove}
+                  onPointerUp={onUp}
+                  onPointerLeave={onUp}
+                  style={{ width: page === 0 ? 420 : 480, height: page === 0 ? 420 : 480, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
+                />
+                {current && current.avg !== null && (
+                  <div style={{ marginTop: 6, fontSize: 15, color: "#2b2b2b" }}>
+                    {current.top_emoji} {current.avg} из 10 <span style={{ color: "#7a6a54" }}>({current.votes})</span>
+                  </div>
+                )}
+              </div>
+
+              {page === 0 && (
+                <div style={{ width: 300, minHeight: page === 0 ? 420 : 480, padding: 14, color: "#2b2b2b", fontFamily: "Georgia", background: "#fbf7ee", borderRadius: 6 }}>
+                  <b style={{ fontSize: 22 }}>Содержание</b>
+                  <div style={{ marginTop: 10 }}>
+                    {spreads.length === 0 && <div style={{ fontSize: 14 }}>Разворотов пока нет. Комсостав создаёт их в «Комсостав» → «Воспоминания».</div>}
+                    {spreads.map((s, i) => (
+                      <div
+                        key={s.id}
+                        style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: "1px solid #d9cfbc", cursor: "pointer", fontSize: 13 }}
+                        onClick={() => setPage(1 + i)}
+                      >
+                        <span>
+                          <b>{s.title}</b>
+                          <div style={{ color: "#7a6a54", fontSize: 12 }}>{s.date}</div>
+                        </span>
+                        <span>стр. {s.page}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
           )}
         </div>
 
-        <button type="button" onClick={() => setPage((p) => Math.min(spreads.length + 1, p + 1))} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
+        <button type="button" onClick={() => setPage((p) => Math.min(spreads.length, p + 1))} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
           ›
         </button>
       </div>
 
       <div style={{ textAlign: "center", color: "#c9b895", paddingBottom: 10, fontSize: 13 }}>
-        {page === 0 ? "Обложка" : page === 1 ? "Содержание" : `Разворот ${page - 1} из ${spreads.length}`}
+        {page === 0 ? "Обложка и содержание" : `Разворот ${page} из ${spreads.length}`}
         {note && <span style={{ marginLeft: 12, color: "#f0c96a" }}>{note}</span>}
       </div>
 
