@@ -726,6 +726,19 @@ function ChatView({
   const [searchQ, setSearchQ] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [profileId, setProfileId] = useState<number | null>(null);
+  const isGroupChat = chat.kind === "group" || chat.kind === "general" || chat.kind === "committee";
+
+  async function openHeaderProfile() {
+    if (isGroupChat) {
+      onInfo();
+      return;
+    }
+    const { status, data } = await request(`/api/chats/${chat.id}/members`);
+    if (status !== 200) return;
+    const other = (data.members as { id: number }[]).find((m) => m.id !== viewer.id);
+    if (other) setProfileId(other.id);
+  }
   const [canvasPicking, setCanvasPicking] = useState(false);
   const [canvasStep, setCanvasStep] = useState<"type" | "settings">("type");
   const [canvasEditors, setCanvasEditors] = useState<"all" | "managers" | "author">("all");
@@ -1261,11 +1274,18 @@ function ChatView({
           </button>
         )}
         <button
+          type="button"
+          onClick={() => void openHeaderProfile()}
+          title={isGroupChat ? "Информация о чате" : "Открыть профиль"}
+          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}
+        >
+          <ChatAvatar photoId={chat.photo_id} title={chat.title} size={36} />
+        </button>
+        <button
           onClick={onInfo}
           title="Информация о чате"
           style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, cursor: "pointer", color: "#f5f5f5", textAlign: "left" }}
         >
-          <ChatAvatar photoId={chat.photo_id} title={chat.title} size={36} />
           <b style={{ fontSize: 18, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chat.title}</b>
         </button>
         <div
@@ -1580,6 +1600,7 @@ function ChatView({
 
       {forwarding && <ForwardDialog chats={chatList} count={forwarding.length} onPick={forwardTo} onClose={() => setForwarding(null)} />}
       {profileName && <ProfileModal username={profileName} onClose={() => setProfileName(null)} />}
+      {profileId && <ProfileModal userId={profileId} onClose={() => setProfileId(null)} />}
       {inCall && (
         <CallOverlay callId={inCall.callId} chatTitle={chat.title} video={inCall.video} ably={ably} me={viewer.id} onExit={() => setInCall(null)} />
       )}
