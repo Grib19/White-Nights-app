@@ -293,6 +293,17 @@ export function ChatsPage({ viewer, initialChatId = null }: { viewer: User; init
   }, [activeId]);
 
   useEffect(() => {
+    const openChat = (e: Event) => {
+      const id = Number((e as CustomEvent).detail);
+      if (!id) return;
+      setActiveId(id);
+      void loadChats();
+    };
+    window.addEventListener("wn:open-chat", openChat);
+    return () => window.removeEventListener("wn:open-chat", openChat);
+  }, []);
+
+  useEffect(() => {
     const onResize = () => setWide(window.innerWidth >= 760);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
