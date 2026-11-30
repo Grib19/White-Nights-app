@@ -181,11 +181,21 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    renderPage(ctx, pageData, PAGE, PAGE);
+    const cw = current ? PAGE * 2 : PAGE;
+    renderPage(ctx, pageData, cw, PAGE);
+    if (current) {
+      // линия сгиба между двумя страницами
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(PAGE, 0);
+      ctx.lineTo(PAGE, PAGE);
+      ctx.stroke();
+    }
     // перерисовываем после загрузки картинок
     const imgs = pageData.els.filter((e) => e.type === "image" && e.ref).map((e) => imageFor(e.ref!)).filter(Boolean) as HTMLImageElement[];
     imgs.forEach((img) => {
-      if (!img.complete) img.onload = () => renderPage(ctx, pageData, PAGE, PAGE);
+      if (!img.complete) img.onload = () => renderPage(ctx, pageData, cw, PAGE);
     });
   }, [pageData, renderPage, page]);
 
@@ -209,7 +219,8 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
 
   function pointerPos(e: React.PointerEvent<HTMLCanvasElement>): [number, number] {
     const rect = e.currentTarget.getBoundingClientRect();
-    return [((e.clientX - rect.left) / rect.width) * PAGE, ((e.clientY - rect.top) / rect.height) * PAGE];
+    const w = current ? PAGE * 2 : PAGE;
+    return [((e.clientX - rect.left) / rect.width) * w, ((e.clientY - rect.top) / rect.height) * PAGE];
   }
 
   function onDown(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -290,7 +301,8 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
 
   function downloadPage(index: number) {
     const canvas = document.createElement("canvas");
-    canvas.width = PAGE;
+    const wide = index > 1;
+    canvas.width = wide ? PAGE * 2 : PAGE;
     canvas.height = PAGE;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -320,11 +332,12 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       data = spreadData[s.id] ?? emptyPage();
       caption = `${s.title} · ${s.date}`;
     }
-    renderPage(ctx, data, PAGE, PAGE);
+    const cw = wide ? PAGE * 2 : PAGE;
+    renderPage(ctx, data, cw, PAGE);
     ctx.fillStyle = "rgba(0,0,0,0.6)";
     ctx.font = "16px Georgia";
     const text = caption;
-    ctx.fillText(text, PAGE - ctx.measureText(text).width - 14, PAGE - 14);
+    ctx.fillText(text, cw - ctx.measureText(text).width - 14, PAGE - 14);
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
     a.download = `memory-${index + 1}.png`;
@@ -405,13 +418,13 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
               <div>
                 <canvas
                   ref={canvasRef}
-                  width={PAGE}
+                  width={page === 0 ? PAGE : PAGE * 2}
                   height={PAGE}
                   onPointerDown={onDown}
                   onPointerMove={onMove}
                   onPointerUp={onUp}
                   onPointerLeave={onUp}
-                  style={{ width: page === 0 ? 420 : 480, height: page === 0 ? 420 : 480, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
+                  style={{ width: page === 0 ? 420 : 760, height: page === 0 ? 420 : 380, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
                 />
                 {current && current.avg !== null && (
                   <div style={{ marginTop: 6, fontSize: 15, color: "#2b2b2b" }}>
