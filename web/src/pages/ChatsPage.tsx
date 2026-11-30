@@ -1426,7 +1426,7 @@ function ChatView({
               id={`msg-${m.id}`}
               onMouseEnter={() => setHoverId(m.id)}
               onMouseLeave={() => setHoverId((cur) => (cur === m.id ? null : cur))}
-              style={{ alignSelf: own ? "flex-end" : "flex-start", maxWidth: "80%", display: "flex", alignItems: "flex-end", gap: 6 }}
+              style={{ alignSelf: own ? "flex-end" : "flex-start", maxWidth: "80%", display: "flex", alignItems: "flex-end", gap: 6, overflow: "hidden" }}
             >
               '{!own && (
                 <span
