@@ -1273,14 +1273,13 @@ function ChatView({
             ← Назад
           </button>
         )}
-        <button
-          type="button"
+        <span
           onClick={() => void openHeaderProfile()}
           title={isGroupChat ? "Информация о чате" : "Открыть профиль"}
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}
+          style={{ cursor: "pointer", display: "flex" }}
         >
           <ChatAvatar photoId={chat.photo_id} title={chat.title} size={36} />
-        </button>
+        </span>
         <button
           onClick={onInfo}
           title="Информация о чате"
@@ -1419,14 +1418,13 @@ function ChatView({
               style={{ alignSelf: own ? "flex-end" : "flex-start", maxWidth: "80%", display: "flex", alignItems: "flex-end", gap: 6 }}
             >
               '{!own && (
-                <button
-                  type="button"
+                <span
                   onClick={() => setProfileId(m.author_id)}
                   title="Открыть профиль"
-                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex", flexShrink: 0 }}
+                  style={{ cursor: "pointer", display: "flex", flexShrink: 0 }}
                 >
                   <ChatAvatar photoId={m.author_photo_id ?? null} title={m.author_name} size={30} />
-                </button>
+                </span>
               )}'
               <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
               <div
@@ -3820,14 +3818,13 @@ function ChatInfoPanel({
           const isCreator = chat.created_by === m.id;
           return (
             <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: `1px solid ${colors.field}` }}>
-              <button
-                type="button"
+              <span
                 onClick={() => setProfileId(m.id)}
-                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}
+                style={{ cursor: "pointer", display: "flex" }}
                 title="Открыть профиль"
               >
                 <ChatAvatar photoId={m.photo_id} title={m.full_name} size={36} />
-              </button>
+              </span>
               <span style={{ fontWeight: m.id === viewer.id ? "bold" : "normal" }}>
                 {m.full_name}
                 {m.id === viewer.id ? " (вы)" : ""}
