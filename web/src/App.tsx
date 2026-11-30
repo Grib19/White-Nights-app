@@ -32,6 +32,7 @@ export function App() {
   const [taskOpen, setTaskOpen] = useState(0);
   // Чат, который нужно открыть после «Написать сообщение»
   const [openChatId, setOpenChatId] = useState<number | null>(null);
+  const [memberFocus, setMemberFocus] = useState<number | null>(null);
   // Версия сайта в правом нижнем углу
   const [version, setVersion] = useState("");
   const [versionRelease, setVersionRelease] = useState<{ version: string; title: string; notes: { text: string }[] } | null>(null);
@@ -45,6 +46,29 @@ export function App() {
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
+  useEffect(() => {
+    const onProfile = (e: Event) => {
+      const id = Number((e as CustomEvent).detail);
+      if (id) {
+        setMemberFocus(id);
+        setTab("members");
+      }
+    };
+    const onChat = (e: Event) => {
+      const id = Number((e as CustomEvent).detail);
+      if (id) {
+        setOpenChatId(id);
+        setTab("chats");
+      }
+    };
+    window.addEventListener("wn:open-profile", onProfile);
+    window.addEventListener("wn:open-chat", onChat);
+    return () => {
+      window.removeEventListener("wn:open-profile", onProfile);
+      window.removeEventListener("wn:open-chat", onChat);
+    };
+  }, []);
+
   useEffect(() => {
     const onResize = () => setWide(window.innerWidth >= 760);
     window.addEventListener("resize", onResize);

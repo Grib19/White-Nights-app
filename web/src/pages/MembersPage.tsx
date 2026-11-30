@@ -11,14 +11,18 @@ interface Member {
   photo_id: string | null;
 }
 
-export function MembersPage({ viewer, onOpenChat }: { viewer: User; onOpenChat: (chatId: number) => void }) {
+export function MembersPage({ viewer, onOpenChat, focusUserId = null }: { viewer: User; onOpenChat: (chatId: number) => void; focusUserId?: number | null }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [query, setQuery] = useState("");
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(focusUserId);
 
   useEffect(() => {
     request("/api/profiles").then(({ data }) => setMembers(data.users ?? []));
   }, []);
+
+  useEffect(() => {
+    if (focusUserId) setOpenId(focusUserId);
+  }, [focusUserId]);
 
   if (openId !== null) {
     return <MemberCard id={openId} viewer={viewer} onBack={() => setOpenId(null)} onOpenChat={onOpenChat} />;

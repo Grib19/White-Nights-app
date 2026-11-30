@@ -2215,6 +2215,34 @@ function ProfileModal({ username, userId, onClose }: { username?: string; userId
           <div style={{ fontSize: 20, fontWeight: "bold", marginTop: 10, color: "#f5f5f5" }}>{profile.full_name}</div>
           <div style={{ color: colors.gray }}>@{profile.username ?? username ?? ""}</div>
           {profile.position && <div style={{ color: "#f5f5f5", marginTop: 8 }}>{profile.position}</div>}
+          {userId && (
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                style={{ ...button, width: "auto", padding: "8px 14px" }}
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent("wn:open-profile", { detail: userId }));
+                  onClose();
+                }}
+              >
+                Перейти в профиль
+              </button>
+              <button
+                type="button"
+                style={{ ...button, width: "auto", padding: "8px 14px" }}
+                onClick={() => {
+                  void request("/api/chats", "POST", { kind: "personal", user_id: userId }).then(({ status, data }) => {
+                    if (status === 200 || status === 201) {
+                      window.dispatchEvent(new CustomEvent("wn:open-chat", { detail: data.id }));
+                      onClose();
+                    }
+                  });
+                }}
+              >
+                Написать сообщение
+              </button>
+            </div>
+          )}
         </div>
       )}
     </Modal>
