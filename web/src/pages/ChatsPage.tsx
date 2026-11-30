@@ -1418,7 +1418,16 @@ function ChatView({
               onMouseLeave={() => setHoverId((cur) => (cur === m.id ? null : cur))}
               style={{ alignSelf: own ? "flex-end" : "flex-start", maxWidth: "80%", display: "flex", alignItems: "flex-end", gap: 6 }}
             >
-              {!own && <ChatAvatar photoId={m.author_photo_id ?? null} title={m.author_name} size={30} />}
+              '{!own && (
+                <button
+                  type="button"
+                  onClick={() => setProfileId(m.author_id)}
+                  title="Открыть профиль"
+                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex", flexShrink: 0 }}
+                >
+                  <ChatAvatar photoId={m.author_photo_id ?? null} title={m.author_name} size={30} />
+                </button>
+              )}'
               <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
               <div
                 onClick={() => {
