@@ -56,6 +56,9 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
   const [pending, setPending] = useState<{ id: number; date: string; title: string }[]>([]);
   const [rating, setRating] = useState<{ event: { id: number; title: string }; score: number; emoji: string } | null>(null);
   const [fontNames, setFontNames] = useState<string[]>([]);
+  const [events, setEvents] = useState<{ id: number; date: string; title: string; spread: number }[]>([]);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createNote, setCreateNote] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCache = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -78,6 +81,10 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       setCover((data.cover as PageData) ?? emptyPage());
       const names = (data.fonts ?? []).map((f: { name: string }) => f.name);
       setFontNames(names);
+      if (data.can_edit) {
+        const ev = await request("/api/memories/events");
+        if (ev.status === 200) setEvents(ev.data.events ?? []);
+      }
     }
     const p = await request("/api/memories/pending");
     if (p.status === 200) setPending(p.data.events ?? []);
@@ -349,6 +356,9 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {canEdit && (
             <>
+              <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => { setCreateNote(""); setShowCreate(true); }}>
+                Создать разворот
+              </button>
               <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => setEditing((v) => !v)}>
                 {editing ? "Смотреть" : "Редактор"}
               </button>
@@ -447,6 +457,48 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
 
       <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => e.target.files?.[0] && void addPhoto(e.target.files[0])} />
       <input ref={fontRef} type="file" accept=".ttf,.otf,.woff,.woff2" style={{ display: "none" }} onChange={(e) => e.target.files?.[0] && void addFont(e.target.files[0])} />
+
+      {showCreate && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 100 }}>
+          <div style={{ ...card, marginBottom: 0, width: "min(560px, 100%)", maxHeight: "80vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+              <b style={{ fontSize: 17 }}>Новый разворот</b>
+              <button type="button" style={{ ...tabButton(false), padding: "4px 10px" }} onClick={() => setShowCreate(false)}>
+                Закрыть
+              </button>
+            </div>
+            <div style={{ color: colors.gray, fontSize: 13, marginTop: 4 }}>Выберите мероприятие из статистики.</div>
+            {createNote && <p style={{ color: colors.yellow }}>{createNote}</p>}
+            {events.filter((e) => !e.spread).length === 0 && (
+              <p style={{ color: colors.gray }}>
+                Нет мероприятий без разворота. Добавьте событие в разделе «Статистика».
+              </p>
+            )}
+            {events.filter((e) => !e.spread).map((e) => (
+              <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderTop: `1px solid ${colors.field}`, fontSize: 14 }}>
+                <span>
+                  {e.date} · {e.title}
+                </span>
+                <button
+                  type="button"
+                  style={{ ...tabButton(false), padding: "4px 10px" }}
+                  onClick={() =>
+                    request("/api/memories/spreads", "POST", { event_id: e.id }).then(({ status, data }) => {
+                      if (status === 200) {
+                        setCreateNote("Разворот создан");
+                        setShowCreate(false);
+                        void load();
+                      } else setCreateNote(data.error ?? "Не получилось");
+                    })
+                  }
+                >
+                  Создать
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {rating && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
