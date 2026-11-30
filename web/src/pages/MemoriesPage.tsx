@@ -66,6 +66,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
   const drawing = useRef<{ index: number } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const fontRef = useRef<HTMLInputElement | null>(null);
+  const saveTimer = useRef<number | null>(null);
 
   const spreadIndex = page - 1;
   const current = spreadIndex >= 0 && spreadIndex < spreads.length ? spreads[spreadIndex] : null;
@@ -200,6 +201,17 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       if (!img.complete) img.onload = () => renderPage(ctx, pageData, cw, PAGE);
     });
   }, [pageData, renderPage, page]);
+
+  useEffect(() => {
+    if (!editing) return;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      saveCurrent();
+    }, 700);
+    return () => {
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    };
+  }, [pageData, editing]);
 
   function saveCurrent() {
     setNote("");
@@ -426,7 +438,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       </div>
 
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: 12, minHeight: 0 }}>
-        <button type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
+        <button type="button" onClick={() => { if (editing) saveCurrent(); setPage((p) => Math.max(0, p - 1)); }} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
           ‹
         </button>
 
@@ -478,7 +490,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
           )}
         </div>
 
-        <button type="button" onClick={() => setPage((p) => Math.min(spreads.length, p + 1))} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
+        <button type="button" onClick={() => { if (editing) saveCurrent(); setPage((p) => Math.min(spreads.length, p + 1)); }} style={{ background: "none", border: "none", color: "#f5e9d0", fontSize: 34, cursor: "pointer" }}>
           ›
         </button>
       </div>
