@@ -148,6 +148,8 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
   const renderPage = useCallback(
     (ctx: CanvasRenderingContext2D, data: PageData, width: number, height: number) => {
       ctx.clearRect(0, 0, width, height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.fillStyle = data.bg || "#f6f1e7";
       ctx.fillRect(0, 0, width, height);
       for (const el of data.els) {
@@ -277,7 +279,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
     });
     const data = await res.json().catch(() => ({}));
     if (data.ref) {
-      updatePage((d) => ({ ...d, els: [...d.els, { type: "image", ref: data.ref, x: 120, y: 120, w: 340 }] }));
+      updatePage((d) => ({ ...d, els: [...d.els, { type: "image", ref: data.ref, x: 60, y: 110, w: 620 }] }));
       setNote("Фото добавлено");
     } else setNote(data.error ?? "Не удалось загрузить фото");
   }
@@ -386,6 +388,24 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
                   <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => void addText()}>
                     Текст
                   </button>
+                  {selected !== null && pageData.els[selected]?.type === "image" && (
+                    <>
+                      <button
+                        type="button"
+                        style={{ ...tabButton(false), padding: "6px 10px" }}
+                        onClick={() => updatePage((d) => ({ ...d, els: d.els.map((el, i) => (i === selected ? { ...el, w: Math.min(1400, (el.w ?? 400) + 80) } : el)) }))}
+                      >
+                        Крупнее
+                      </button>
+                      <button
+                        type="button"
+                        style={{ ...tabButton(false), padding: "6px 10px" }}
+                        onClick={() => updatePage((d) => ({ ...d, els: d.els.map((el, i) => (i === selected ? { ...el, w: Math.max(100, (el.w ?? 400) - 80) } : el)) }))}
+                      >
+                        Мельче
+                      </button>
+                    </>
+                  )}
                   <button type="button" style={{ ...tabButton(false), padding: "6px 10px" }} onClick={() => fontRef.current?.click()}>
                     Шрифт
                   </button>
@@ -424,7 +444,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
                   onPointerMove={onMove}
                   onPointerUp={onUp}
                   onPointerLeave={onUp}
-                  style={{ width: page === 0 ? 420 : 760, height: page === 0 ? 420 : 380, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
+                  style={{ width: page === 0 ? 480 : 900, height: page === 0 ? 480 : 450, display: "block", cursor: editing ? (drawMode ? "crosshair" : "move") : "default", touchAction: "none" }}
                 />
                 {current && current.avg !== null && (
                   <div style={{ marginTop: 6, fontSize: 15, color: "#2b2b2b" }}>
