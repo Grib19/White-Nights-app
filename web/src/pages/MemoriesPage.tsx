@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { User, getToken, request } from "../api";
+import { User, apiUrl, getToken, request } from "../api";
 import { askText } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
@@ -131,7 +131,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
     for (const f of fonts) {
       const family = "mem_" + f.name.replace(/[^\w]/g, "_");
       if ([...document.fonts].some((x) => x.family === family)) continue;
-      const face = new FontFace(family, `url(/api/memories/file?path=${encodeURIComponent(f.ref)}&token=${encodeURIComponent(getToken() ?? "")})`);
+      const face = new FontFace(family, `url(${apiUrl(`/api/memories/file?path=${encodeURIComponent(f.ref)}&token=${encodeURIComponent(getToken() ?? "")}`)})`);
       face.load().then((loaded) => document.fonts.add(loaded)).catch(() => undefined);
     }
   }, [fonts]);
@@ -140,7 +140,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
     const cached = imageCache.current.get(ref);
     if (cached) return cached.complete ? cached : null;
     const img = new Image();
-    img.src = `/api/memories/file?path=${encodeURIComponent(ref)}&token=${encodeURIComponent(getToken() ?? "")}`;
+    img.src = apiUrl(`/api/memories/file?path=${encodeURIComponent(ref)}&token=${encodeURIComponent(getToken() ?? "")}`);
     imageCache.current.set(ref, img);
     return img.complete ? img : null;
   }, []);
@@ -270,7 +270,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
       setNote("Фото можно добавлять на разворот мероприятия");
       return;
     }
-    const res = await fetch(`/api/memories/upload?kind=image&spread_id=${current.id}&name=${encodeURIComponent(file.name)}`, {
+    const res = await fetch(apiUrl(`/api/memories/upload?kind=image&spread_id=${current.id}&name=${encodeURIComponent(file.name)}`), {
       method: "POST",
       headers: { authorization: `Bearer ${getToken() ?? ""}`, "content-type": file.type || "image/png" },
       body: file,
@@ -283,7 +283,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
   }
 
   async function addFont(file: File) {
-    const res = await fetch(`/api/memories/upload?kind=font&name=${encodeURIComponent(file.name)}`, {
+    const res = await fetch(apiUrl(`/api/memories/upload?kind=font&name=${encodeURIComponent(file.name)}`), {
       method: "POST",
       headers: { authorization: `Bearer ${getToken() ?? ""}`, "content-type": file.type || "font/ttf" },
       body: file,

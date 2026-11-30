@@ -75,6 +75,10 @@ export async function downloadFile(path: string, filename: string): Promise<void
   URL.revokeObjectURL(url);
 }
 
+export function apiUrl(path: string): string {
+  return baseUrl() + path;
+}
+
 export async function request(path: string, method = "GET", body?: unknown): Promise<{ status: number; data: any }> {
   const headers: Record<string, string> = { ...authHeaders() };
   if (body !== undefined) headers["content-type"] = "application/json";
