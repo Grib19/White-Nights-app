@@ -1436,7 +1436,7 @@ function ChatView({
                 >
                   <ChatAvatar photoId={m.author_photo_id ?? null} title={m.author_name} size={30} />
                 </span>
-              )}'
+              )}
               <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
               <div
                 onClick={() => {
