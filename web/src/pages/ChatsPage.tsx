@@ -1428,7 +1428,7 @@ function ChatView({
               onMouseLeave={() => setHoverId((cur) => (cur === m.id ? null : cur))}
               style={{ alignSelf: own ? "flex-end" : "flex-start", maxWidth: "80%", display: "flex", alignItems: "flex-end", gap: 6, overflow: "hidden" }}
             >
-              '{!own && (
+              {!own && (
                 <span
                   onClick={() => setProfileId(m.author_id)}
                   title="Открыть профиль"
