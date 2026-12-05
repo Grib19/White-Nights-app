@@ -4,7 +4,7 @@ import { askAlert, askText, askConfirm } from "../PromptDialog";
 import { button, card, colors, input, tabButton } from "../styles";
 
 // Белое окно поста делаем тёмным
-const darkCard = { ...card, background: "#0b1420", color: "#f5f5f5" };
+const darkCard = { ...card, background: "#16283a", border: "1px solid #22364a", color: "#f5f5f5", padding: 16, borderRadius: 14, marginBottom: 12 };
 import { TabIcon } from "../TabIcon";
 
 interface PollOption {
