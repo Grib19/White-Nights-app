@@ -340,9 +340,14 @@ function PostCard({ post, canDelete, onDelete, onChanged }: { post: Post; canDel
 
   return (
     <div style={darkCard}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-        <b>{post.author_name}</b>
-        <span style={{ fontSize: 13, color: colors.gray }}>{new Date(post.created_at).toLocaleString("ru-RU")}</span>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ width: 36, height: 36, borderRadius: "50%", background: "#ffe9a8", color: "#022342", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, flexShrink: 0 }}>
+            {post.author_name.trim().charAt(0).toUpperCase()}
+          </div>
+          <b style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{post.author_name}</b>
+        </div>
+        <span style={{ fontSize: 12, color: colors.gray, whiteSpace: "nowrap" }}>{new Date(post.created_at).toLocaleString("ru-RU")}</span>
       </div>
       {post.text_position === "bottom" ? (
         <>
