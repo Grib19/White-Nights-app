@@ -391,7 +391,7 @@ export function ChatsPage({ viewer, initialChatId = null }: { viewer: User; init
             <b style={{ fontSize: 18 }}>Чаты</b>
             <div style={{ display: "flex", gap: 6 }}>
               {(viewer.is_admin || COMMITTEE_ROLES.includes(viewer.role)) && (
-          <button style={{ ...inlineButton, padding: "6px 10px", fontSize: 13 }} onClick={() => setShowSettings(true)}>
+          <button style={{ ...inlineButton, padding: "8px 12px", fontSize: 13 }} onClick={() => setShowSettings(true)}>
             Настройки
           </button>
         )}
