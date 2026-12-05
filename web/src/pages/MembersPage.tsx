@@ -41,7 +41,7 @@ export function MembersPage({ viewer, onOpenChat, focusUserId = null }: { viewer
         <button
           key={m.id}
           onClick={() => setOpenId(m.id)}
-          style={{ ...card, display: "flex", gap: 12, alignItems: "center", width: "100%", textAlign: "left", background: "#0b1420", cursor: "pointer" }}
+          style={{ ...card, display: "flex", gap: 12, alignItems: "center", width: "100%", textAlign: "left", background: "#16283a", cursor: "pointer" }}
         >
           <Avatar photoId={m.photo_id} />
           <div>
@@ -63,9 +63,9 @@ function Avatar({ photoId, size = 48 }: { photoId: string | null; size?: number 
     loadImage(photoId).then(setSrc);
   }, [photoId]);
   return src ? (
-    <img src={src} alt="" style={{ width: size, height: size, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
+    <img src={src} alt="" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
   ) : (
-    <div style={{ width: size, height: size, borderRadius: 8, background: "#eee", flexShrink: 0 }} />
+    <div style={{ width: size, height: size, borderRadius: "50%", background: "#ffe9a8", flexShrink: 0 }} />
   );
 }
 
