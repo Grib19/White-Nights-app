@@ -79,7 +79,7 @@ export function FeedPage({ viewer }: { viewer: User }) {
   const [committee, setCommittee] = useState(false);
   const [message, setMessage] = useState("");
   // Раздел ленты: «Важное» (пишут комсостав и отмеченные им) или «Посты» (пишет кто угодно)
-  const [section, setSection] = useState<"important" | "posts">("important");
+  const [section, setSection] = useState<"important" | "posts">("posts");
   const [canImportant, setCanImportant] = useState(false);
 
   // Новый пост
