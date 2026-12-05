@@ -320,11 +320,11 @@ export function AdminPage({ viewer }: { viewer: User }) {
 
   return (
     <section>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <h2 style={{ margin: 0 }}>Панель администратора</h2>
-        <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Пользователи и управление</div>
         <span style={{ color: colors.gray, fontSize: 13 }}>{viewer.full_name}</span>
       </div>
+      <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Пользователи и управление</div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         {(
