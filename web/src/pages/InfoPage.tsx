@@ -86,7 +86,7 @@ export function InfoPage({ viewer }: { viewer: User }) {
           <button
             key={d.slug}
             onClick={() => setSlug(d.slug)}
-            style={{ ...card, width: "100%", textAlign: "left", background: "#0b1420", cursor: "pointer" }}
+            style={{ ...card, width: "100%", textAlign: "left", background: "#16283a", cursor: "pointer" }}
           >
             <b>{d.title}</b>
           </button>
