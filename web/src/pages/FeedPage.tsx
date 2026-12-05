@@ -428,7 +428,7 @@ export function ReactionBar({ reactions, onPick }: { reactions: Reaction[]; onPi
   }
 
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 10 }}>
       {REACTION_EMOJIS.map((emoji) => {
         const r = byEmoji.get(emoji);
         const mine = !!r?.mine;
@@ -442,13 +442,13 @@ export function ReactionBar({ reactions, onPick }: { reactions: Reaction[]; onPi
               onMouseLeave={stopHover}
               className="nav-tab"
               style={{
-                padding: "2px 10px",
+                padding: "2px 8px",
                 borderRadius: 999,
                 border: mine ? `2px solid ${colors.navy}` : `1px solid ${colors.field}`,
                 background: mine ? colors.yellow : colors.field,
                 color: colors.navy,
                 cursor: "pointer",
-                fontSize: 15,
+                fontSize: 14,
               }}
             >
               {emoji}
