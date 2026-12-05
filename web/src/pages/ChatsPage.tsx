@@ -1277,7 +1277,7 @@ function ChatView({
   }
 
   return (
-    <div style={{ ...card, background: "#0b1420", display: "flex", flexDirection: "column", padding: 12 }}>
+    <div style={{ ...card, background: "#16283a", border: "1px solid #22364a", display: "flex", flexDirection: "column", padding: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
         {onBack && (
           <button onClick={onBack} style={{ background: "none", border: "none", color: colors.blue, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 16 }}>
