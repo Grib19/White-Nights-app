@@ -384,7 +384,7 @@ function PostCard({ post, canDelete, onDelete, onChanged }: { post: Post; canDel
         {canDelete && (
           <button
             onClick={onDelete}
-            style={{ background: "none", border: "none", color: colors.gray, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 14 }}
+            style={{ background: "none", border: "none", color: colors.gray, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 12 }}
           >
             Удалить
           </button>
@@ -397,7 +397,7 @@ function PostCard({ post, canDelete, onDelete, onChanged }: { post: Post; canDel
             const { status, data } = await request("/api/reports", "POST", { target_type: "post", target_id: post.id, reason });
             void askAlert(status === 200 ? "Жалоба отправлена комсоставу" : data.error ?? "Не удалось отправить");
           }}
-          style={{ background: "none", border: "none", color: colors.gray, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 14 }}
+          style={{ background: "none", border: "none", color: colors.gray, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: 12 }}
         >
           Пожаловаться
         </button>
