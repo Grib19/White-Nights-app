@@ -274,10 +274,10 @@ export function App() {
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#16283a", border: "1px solid #22364a", borderRadius: 18, padding: "8px 14px", minWidth: 200, color: "#6f879c", fontSize: 13 }}>
+            <div style={{ display: wide ? "flex" : "none", alignItems: "center", gap: 8, background: "#16283a", border: "1px solid #22364a", borderRadius: 18, padding: "8px 14px", minWidth: 200, color: "#6f879c", fontSize: 13 }}>
               <span>⌕</span> Поиск по отряду
             </div>
-            <div style={{ position: "relative", color: "#8aa0b4", fontSize: 18, lineHeight: 1 }}>
+            <div style={{ display: wide ? "block" : "none", position: "relative", color: "#8aa0b4", fontSize: 18, lineHeight: 1 }}>
               🔔
               <span style={{ position: "absolute", top: -2, right: -2, width: 8, height: 8, borderRadius: "50%", background: "#ff8a8a" }} />
             </div>
