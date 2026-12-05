@@ -12,9 +12,9 @@ export const colors = {
 
 export const page: CSSProperties = {
   fontFamily: "Segoe UI, Arial, Helvetica, sans-serif",
-  maxWidth: 1280,
+  maxWidth: 1600,
   margin: "0 auto",
-  padding: 24,
+  padding: "24px 56px",
   color: colors.white,
 };
 export const input: CSSProperties = {
@@ -44,7 +44,7 @@ export const card: CSSProperties = {
   background: "#16283a",
   border: "1px solid #22364a",
   borderRadius: 16,
-  padding: 24,
+  padding: "24px 56px",
   marginBottom: 12,
 };
 export const tabs: CSSProperties = {

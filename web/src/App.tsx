@@ -280,7 +280,7 @@ export function App() {
           <nav
             style={
               wide
-                ? { width: 232, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 6, background: "#16283a", border: "1px solid #22364a", borderRadius: 16, padding: 10 }
+                ? { width: 248, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 4, background: "#16283a", border: "1px solid #22364a", borderRadius: 16, padding: 10 }
                 : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px" }
             }
           >
@@ -292,7 +292,7 @@ export function App() {
                 disabled={tab === key}
                 style={
                   wide
-                    ? { ...tabButton(tab === key), width: "100%", textAlign: "left", fontSize: 16, padding: "10px 14px" }
+                    ? { ...tabButton(tab === key), width: "100%", textAlign: "left", fontSize: 15.5, padding: "11px 16px", minHeight: 42 }
                     : { ...tabButton(tab === key), width: 56, minWidth: 56, padding: "8px 6px", display: "flex", justifyContent: "center" }
                 }
               >
