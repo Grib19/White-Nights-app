@@ -71,7 +71,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
               Роль
               <select
-                style={{ ...input, marginBottom: 0, width: 170 }}
+                style={{ ...input, marginBottom: 0, width: 150, fontSize: 13 }}
                 value={u.role}
                 onChange={(e) => void act(`/api/committee/users/${u.id}/role`, { role: e.target.value }, `Роль ${u.full_name} изменена`)}
               >
@@ -86,7 +86,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               {u.status !== "approved" && (
                 <button
                   type="button"
-                  style={{ ...tabButton(false), padding: "6px 10px" }}
+                  style={{ ...tabButton(false), padding: "5px 9px", fontSize: 12 }}
                   onClick={() => void act(`/api/committee/users/${u.id}/status`, { status: "approved" }, `${u.full_name}: доступ открыт`)}
                 >
                   Подтвердить
@@ -95,7 +95,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               {u.status === "approved" && !u.is_admin && (
                 <button
                   type="button"
-                  style={{ ...tabButton(false), padding: "6px 10px", color: "#ff8a8a" }}
+                  style={{ ...tabButton(false), padding: "5px 9px", fontSize: 12, color: "#ff8a8a" }}
                   onClick={async () => {
                     if (await askConfirm(`Заблокировать ${u.full_name}?`)) {
                       void act(`/api/committee/users/${u.id}/status`, { status: "rejected" }, `${u.full_name}: доступ закрыт`);
@@ -137,7 +137,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               {allowImpersonate && viewer?.is_admin && (
                 <button
                   type="button"
-                  style={{ ...tabButton(false), padding: "6px 10px" }}
+                  style={{ ...tabButton(false), padding: "5px 9px", fontSize: 12 }}
                   onClick={async () => {
                     if (!await askConfirm(`Войти как ${u.full_name}? Вы вернётесь кнопкой вверху.`)) return;
                     request(`/api/admin/impersonate/${u.id}`, "POST").then(({ status, data }) => {
@@ -156,7 +156,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               )}
               <button
                 type="button"
-                style={{ ...tabButton(false), padding: "6px 10px" }}
+                style={{ ...tabButton(false), padding: "5px 9px", fontSize: 12 }}
                 onClick={async () => {
                   if (await askConfirm(`Сбросить пароль ${u.full_name}? Все его сеансы завершатся.`)) {
                     request(`/api/committee/users/${u.id}/password`, "POST").then(({ status, data }) => {
