@@ -109,7 +109,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
         />
       )}
 
-      {albums.length === 0 && <p style={{ color: colors.blue }}>Альбомов пока нет.</p>}
+      {albums.length === 0 && <p style={{ color: "#8aa0b4" }}>Альбомов пока нет.</p>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
         {albums.map((a) => (
@@ -123,7 +123,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
             <div style={{ fontSize: 13, color: colors.gray, marginTop: 4 }}>
               {a.photos_count} фото · {a.created_by_name}
             </div>
-            <div style={{ fontSize: 12, color: colors.blue, marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 4 }}>
               {a.upload_scope === "all" ? "Фото добавляют все" : "Фото добавляет комсостав и пресрук"}
             </div>
           </div>
@@ -338,7 +338,7 @@ function AlbumView({
         )}
       </div>
       {album.description && <p style={{ color: colors.gray, marginTop: 0 }}>{album.description}</p>}
-      <div style={{ fontSize: 13, color: colors.blue, marginBottom: 12 }}>
+      <div style={{ fontSize: 13, color: "#8aa0b4", marginBottom: 12 }}>
         {album.upload_scope === "all" ? "Фото добавляют все участники" : "Фото добавляет комсостав и пресрук"} · фото: {photos.length}
       </div>
 
