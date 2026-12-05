@@ -241,7 +241,7 @@ export function App() {
     if (user.is_admin) tabList.push(["admin", "Админ-панель"]);
 
     return (
-      <main style={page}>
+      <main style={!wide ? { ...page, paddingBottom: 104 } : page}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Logo height={30} />
@@ -258,7 +258,7 @@ export function App() {
             style={
               wide
                 ? { width: 220, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 8 }
-                : tabs
+                : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px" }
             }
           >
             {tabList.map(([key, label]) => (
@@ -270,12 +270,12 @@ export function App() {
                 style={
                   wide
                     ? { ...tabButton(tab === key), width: "100%", textAlign: "left", fontSize: 16, padding: "10px 14px" }
-                    : tabButton(tab === key)
+                    : { ...tabButton(tab === key), width: 56, minWidth: 56, padding: "8px 6px", display: "flex", justifyContent: "center" }
                 }
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <TabIcon name={key} color={tab === key ? colors.navy : colors.white} />
-                  {label}
+                  {wide ? label : null}
                   {key === "tasks" && taskOpen > 0 && (
                     <span style={{ background: colors.yellow, color: colors.navy, borderRadius: 999, padding: "0 7px", fontSize: 12, fontWeight: "bold" }}>
                       {taskOpen}
