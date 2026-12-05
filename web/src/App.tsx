@@ -81,6 +81,12 @@ export function App() {
     document.body.style.background = "#0b1420";
   }, []);
 
+  useEffect(() => {
+    if (!release) return;
+    const id = window.setTimeout(() => setRelease(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [release]);
+
   const isCommittee = !!user && user.status === "approved" && COMMITTEE_ROLES.includes(user.role);
 
   async function refreshBadge() {
