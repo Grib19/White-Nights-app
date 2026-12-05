@@ -378,7 +378,7 @@ export function MemoriesPage({ viewer, onClose }: { viewer: User; onClose: () =>
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#0b1420", zIndex: 90, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", color: "#f5e9d0" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", background: "#16283a", borderBottom: "1px solid #22364a", color: "#f5e9d0" }}>
         <b style={{ fontSize: 16 }}>Воспоминания</b>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {canEdit && (
