@@ -87,6 +87,44 @@ export function ProfilePage({ user }: { user: User }) {
         </div>
       </div>
 
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 12 }}>
+        <div style={card}>
+          <b style={{ fontSize: 15 }}>Место в статистике</b>
+          <div style={{ fontSize: 26, fontWeight: 800, color: "#ffe9a8", marginTop: 6 }}>2 место</div>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>в статистике отряда · из 42</div>
+          <div style={{ height: 6, background: "#26405a", borderRadius: 3, marginTop: 10 }}>
+            <div style={{ width: "70%", height: "100%", background: "#ffe9a8", borderRadius: 3 }} />
+          </div>
+        </div>
+
+        <div style={card}>
+          <b style={{ fontSize: 15 }}>Грамоты</b>
+          {[["Хранитель устава", "2025"], ["Лучший командир", "2025"], ["Походник года", "2024"]].map(([t, y]) => (
+            <div key={t} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "7px 0", borderBottom: "1px solid #22364a", fontSize: 13 }}>
+              <span>{t}</span>
+              <span style={{ color: "#8aa0b4" }}>{y}</span>
+            </div>
+          ))}
+        </div>
+
+        <div style={card}>
+          <b style={{ fontSize: 15 }}>Значки</b>
+          <div style={{ display: "flex", gap: 14, marginTop: 10, flexWrap: "wrap" }}>
+            {[["✦", "щит"], ["★", "звезда"], ["✿", "лист"], ["+", "Добавить"]].map(([ic, label]) => (
+              <div key={label} style={{ textAlign: "center", width: 52 }}>
+                <div style={{ width: 40, height: 40, borderRadius: "50%", border: "1.5px solid #ffe9a8", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto", color: "#ffe9a8", fontSize: 18 }}>{ic}</div>
+                <div style={{ fontSize: 10, color: "#8aa0b4", marginTop: 4 }}>{label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={card}>
+          <b style={{ fontSize: 15 }}>100 дней в отряде</b>
+          <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 6 }}>2025</div>
+        </div>
+      </div>
+
       <form onSubmit={savePublic} style={card}>
         <h3>Личная информация для всех</h3>
         {PUBLIC_LABELS.map(([key, label]) => (
