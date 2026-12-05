@@ -46,6 +46,7 @@ export function App() {
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
   const [wide, setWide] = useState(() => window.innerWidth >= 760);
+  const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     const onProfile = (e: Event) => {
       const id = Number((e as CustomEvent).detail);
@@ -242,6 +243,28 @@ export function App() {
 
     return (
       <main style={{ ...(!wide ? { ...page, paddingBottom: 104 } : page), background: "#0b1420", minHeight: "100vh", color: "#f5f5f5" }}>
+      {moreOpen && !wide && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(4,12,20,0.94)", padding: 20, overflowY: "auto" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <b style={{ fontSize: 20 }}>Все разделы</b>
+            <button onClick={() => setMoreOpen(false)} style={{ ...tabButton(false), padding: "6px 12px" }}>Закрыть</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+            {tabList.map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => { setTab(key); setMoreOpen(false); }}
+                style={{ ...card, marginBottom: 0, padding: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer", color: "#f5f5f5" }}
+              >
+                <TabIcon name={key} color="#ffe9a8" />
+                <span style={{ fontSize: 12, textAlign: "center" }}>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Logo height={30} />
@@ -261,7 +284,7 @@ export function App() {
                 : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px" }
             }
           >
-            {tabList.map(([key, label]) => (
+            {tabList.filter(([k]) => wide || ["feed", "chats", "tasks", "profile", "committee"].includes(k)).map(([key, label]) => (
               <button
                 key={key}
                 className="nav-tab"
@@ -289,6 +312,11 @@ export function App() {
                 </span>
               </button>
             ))}
+            {!wide && (
+              <button onClick={() => setMoreOpen(true)} style={{ ...tabButton(false), width: 56, minWidth: 56, padding: "8px 6px", display: "flex", justifyContent: "center" }} aria-label="Все разделы">
+                <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+              </button>
+            )}
           </nav>
 
           <div style={{ flex: 1, minWidth: 0 }}>
