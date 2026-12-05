@@ -241,7 +241,7 @@ export function App() {
     if (user.is_admin) tabList.push(["admin", "Админ-панель"]);
 
     return (
-      <main style={!wide ? { ...page, paddingBottom: 104 } : page}>
+      <main style={{ ...(!wide ? { ...page, paddingBottom: 104 } : page), background: "#0b1420", minHeight: "100vh", color: "#f5f5f5" }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Logo height={30} />
@@ -257,7 +257,7 @@ export function App() {
           <nav
             style={
               wide
-                ? { width: 220, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 8 }
+                ? { width: 232, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 6, background: "#16283a", border: "1px solid #22364a", borderRadius: 16, padding: 10 }
                 : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px" }
             }
           >
