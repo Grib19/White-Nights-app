@@ -415,13 +415,13 @@ export function ChatsPage({ viewer, initialChatId = null }: { viewer: User; init
                 gap: 8,
                 width: "100%",
                 textAlign: "left",
-                padding: "10px 8px",
-                border: "none",
-                borderRadius: 8,
-                background: c.id === activeId ? colors.yellow : "transparent",
-                color: c.id === activeId ? colors.navy : "#f5f5f5",
+                padding: "12px",
+                border: "1px solid #22364a",
+                borderRadius: 14,
+                background: c.id === activeId ? "#1e344a" : "#16283a",
+                color: "#f5f5f5",
                 cursor: "pointer",
-                marginBottom: 4,
+                marginBottom: 8,
               }}
             >
               <ChatAvatar photoId={c.photo_id} title={c.title} size={36} />
