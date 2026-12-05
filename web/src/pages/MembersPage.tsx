@@ -35,6 +35,8 @@ export function MembersPage({ viewer, onOpenChat, focusUserId = null }: { viewer
 
   return (
     <section>
+      <h2>Участники</h2>
+      <div style={{ fontSize: 13, color: "#8aa0b4", marginBottom: 14 }}>Список отряда с ролями</div>
       <input style={input} placeholder="Поиск по имени" value={query} onChange={(e) => setQuery(e.target.value)} />
       {shown.length === 0 && <p>Никого не найдено.</p>}
       {shown.map((m) => (

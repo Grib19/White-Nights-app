@@ -7,6 +7,7 @@ export function MusicPage({ viewer }: { viewer: User }) {
   return (
     <section>
       <h2>Музыка</h2>
+      <div style={{ fontSize: 13, color: "#8aa0b4", marginBottom: 14 }}>Плеер и полка песен</div>
       <SongsSection committee={committee} />
     </section>
   );
