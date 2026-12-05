@@ -123,15 +123,17 @@ export function GalleryPage({ viewer }: { viewer: User }) {
           <div
             key={a.id}
             onClick={() => setOpenId(a.id)}
-            style={{ ...card, marginBottom: 0, padding: 12, cursor: "pointer", borderTop: `6px solid ${colors.yellow}` }}
+            style={{ ...card, marginBottom: 0, padding: 12, cursor: "pointer" }}
           >
             <Cover id={a.cover_photo_id} />
-            <div style={{ fontWeight: 700, marginTop: 8, overflowWrap: "anywhere" }}>{a.title}</div>
-            <div style={{ fontSize: 13, color: colors.gray, marginTop: 4 }}>
-              {a.photos_count} фото · {a.created_by_name}
+            <div style={{ fontWeight: 700, fontSize: 15, marginTop: 8, overflowWrap: "anywhere" }}>{a.title}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#8aa0b4", marginTop: 4 }}>
+              <span>{a.photos_count} фото</span>
+              <span>{new Date(a.created_at).getFullYear()}</span>
             </div>
-            <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 4 }}>
-              {a.upload_scope === "all" ? "Фото добавляют все" : "Фото добавляет комсостав и пресрук"}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 11, color: "#8aa0b4" }}>
+              <span style={{ width: 18, height: 18, borderRadius: "50%", background: "#ffe9a8", color: "#022342", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>{a.created_by_name.trim().charAt(0)}</span>
+              {a.created_by_name}
             </div>
           </div>
         ))}
@@ -153,7 +155,7 @@ function Cover({ id }: { id: number | null }) {
     };
   }, [id]);
   return (
-    <div style={{ aspectRatio: "4 / 3", background: "#0b1420", borderRadius: 10, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ aspectRatio: "16 / 10", background: "#0b1420", borderRadius: 10, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
       {src ? (
         <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
