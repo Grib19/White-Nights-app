@@ -2505,6 +2505,7 @@ export function TasksPage({ viewer, onChanged }: { viewer: User; onChanged: () =
     <section>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Задачи</h2>
+        <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Поручения, сроки, ответственные</div>
         {view === "board" && boardOpenId === null ? (
           <button type="button" style={{ ...button, width: "auto", padding: "8px 14px" }} onClick={() => setCreatingBoard(true)}>
             + Доска
