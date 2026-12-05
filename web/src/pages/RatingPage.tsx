@@ -173,6 +173,7 @@ export function RatingPage({ viewer }: { viewer: User }) {
   return (
     <section>
       <h2 style={{ marginTop: 0 }}>Статистика</h2>
+      <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Рейтинг и активность отряда</div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
         {(
