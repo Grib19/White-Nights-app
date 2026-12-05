@@ -56,10 +56,10 @@ export const tabs: CSSProperties = {
 export const tabButton = (active: boolean): CSSProperties => ({
   padding: "8px 14px",
   fontSize: 15,
-  color: colors.navy,
-  background: active ? colors.yellow : colors.blue,
-  border: "none",
+  color: active ? colors.navy : "#c9d6e2",
+  background: active ? colors.yellow : "#16283a",
+  border: active ? "1px solid transparent" : "1px solid #22364a",
   borderRadius: 10,
   cursor: active ? "default" : "pointer",
-  fontWeight: active ? 700 : 400,
+  fontWeight: active ? 700 : 500,
 });
