@@ -386,7 +386,7 @@ export function ChatsPage({ viewer, initialChatId = null }: { viewer: User; init
   return (
     <div style={wide ? { display: "flex", gap: 16, alignItems: "flex-start" } : undefined}>
       {(wide || !active) && (
-        <aside style={{ width: wide ? 300 : "100%", flexShrink: 0, ...card, background: "#0b1420", color: "#f5f5f5", padding: 12 }}>
+        <aside style={{ width: wide ? 350 : "100%", flexShrink: 0, ...card, background: "#16283a", border: "1px solid #22364a", color: "#f5f5f5", padding: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <b style={{ fontSize: 18 }}>Чаты</b>
             <div style={{ display: "flex", gap: 6 }}>
