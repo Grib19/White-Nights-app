@@ -293,7 +293,7 @@ export function App() {
             style={
               wide
                 ? { width: 248, flexShrink: 0, position: "sticky", top: 16, display: "flex", flexDirection: "column", gap: 4, background: "#16283a", border: "1px solid #22364a", borderRadius: 16, padding: 10 }
-                : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px" }
+                : { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, display: "flex", gap: 6, overflowX: "auto", background: "#0b1622", borderTop: "1px solid #22364a", padding: "8px 10px calc(8px + env(safe-area-inset-bottom))" }
             }
           >
             {tabList.filter(([k]) => wide || ["feed", "chats", "tasks", "profile", "committee"].includes(k)).map(([key, label]) => (
