@@ -671,7 +671,7 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
   ];
 
   return (
-    <section>
+    <section style={{ maxWidth: 1280 }}>
       <h2 style={{ marginTop: 0 }}>Комсостав</h2>
       <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Заявки, отчёты и управление отрядом</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
