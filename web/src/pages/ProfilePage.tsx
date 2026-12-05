@@ -71,6 +71,8 @@ export function ProfilePage({ user }: { user: User }) {
 
   return (
     <section>
+      <h2>Профиль</h2>
+      <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Личная карточка и достижения</div>
       <div style={{ ...card, display: "flex", gap: 12, alignItems: "center" }}>
         {photo ? (
           <img src={photo} alt="" style={{ width: 80, height: 80, borderRadius: 8, objectFit: "cover" }} />
