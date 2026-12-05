@@ -204,7 +204,7 @@ export function FeedPage({ viewer }: { viewer: User }) {
   const canWrite = section === "posts" || canImportant;
 
   return (
-    <section>
+    <section style={{ maxWidth: 820 }}>
       <h2>Лента</h2>
       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <button className="nav-tab" onClick={() => setSection("important")} disabled={section === "important"} style={tabButton(section === "important")}>
