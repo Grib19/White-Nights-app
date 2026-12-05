@@ -226,7 +226,7 @@ export function FeedPage({ viewer }: { viewer: User }) {
       )}
       {canWrite && <form onSubmit={publish} style={darkCard}>
         <textarea
-          style={{ ...input, minHeight: 90 }}
+          style={{ ...input, minHeight: 56, padding: 10, fontSize: 14 }}
           placeholder="Что нового в отряде?"
           value={body}
           onChange={(e) => setBody(e.target.value)}
@@ -301,7 +301,7 @@ export function FeedPage({ viewer }: { viewer: User }) {
           </div>
         )}
 
-        <button style={button} type="submit" disabled={busy || !canPublish}>
+        <button style={{ ...button, padding: "9px 12px", fontSize: 14 }} type="submit" disabled={busy || !canPublish}>
           {busy ? "Публикация…" : "Опубликовать"}
         </button>
       </form>}
