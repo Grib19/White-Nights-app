@@ -536,6 +536,7 @@ export function App() {
 function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; onChanged: () => void; onOpenMemories: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [userCount, setUserCount] = useState(0);
+  const [topTasks, setTopTasks] = useState<{ id: number; title: string; due_date?: string }[]>([]);
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast" | "treasury" | "memories">("users");
   const [reports, setReports] = useState<
@@ -569,6 +570,9 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
   useEffect(() => {
     request("/api/profiles").then(({ status, data }) => {
       if (status === 200) setUserCount((data.profiles ?? []).length);
+    }).catch(() => undefined);
+    request("/api/tasks").then(({ status, data }) => {
+      if (status === 200) setTopTasks((data.tasks ?? []).slice(0, 3));
     }).catch(() => undefined);
   }, []);
 
@@ -707,7 +711,27 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
         ))}
       </div>
 
-      {tab === "users" && <UsersPanel viewer={viewer} />}
+      {tab === "users" && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12, alignItems: "start" }}>
+          <UsersPanel viewer={viewer} />
+          <aside style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ ...card, marginBottom: 0 }}>
+              <b style={{ fontSize: 15 }}>Ближайшие задачи</b>
+              {topTasks.length === 0 && <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 8 }}>Задач пока нет</div>}
+              {topTasks.map((t) => (
+                <div key={t.id} style={{ padding: "8px 0", borderBottom: "1px solid #22364a" }}>
+                  <div style={{ fontSize: 13 }}>{t.title}</div>
+                  {t.due_date && <div style={{ fontSize: 11, color: "#8aa0b4" }}>{t.due_date}</div>}
+                </div>
+              ))}
+            </div>
+            <div style={{ ...card, marginBottom: 0 }}>
+              <b style={{ fontSize: 15 }}>План-сетка</b>
+              <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 6 }}>Календарь отряда</div>
+            </div>
+          </aside>
+        </div>
+      )}
 
       {tab === "pending" && (
         <>
