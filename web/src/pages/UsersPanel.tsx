@@ -59,7 +59,8 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
       {note && <p style={{ color: colors.yellow }}>{note}</p>}
       {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
       {users.map((u) => (
-        <div key={u.id} style={{ ...card, marginBottom: 8, padding: 12 }}>
+        <div key={u.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 0", borderBottom: "1px solid #22364a" }}>
+          <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#ffe9a8", color: "#022342", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, flexShrink: 0 }}>{u.full_name.trim().charAt(0).toUpperCase()}</div>
           <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: 1, minWidth: 220 }}>
               <b>{u.full_name}</b>
