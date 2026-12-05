@@ -727,7 +727,22 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
             </div>
             <div style={{ ...card, marginBottom: 0 }}>
               <b style={{ fontSize: 15 }}>План-сетка</b>
-              <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 6 }}>Календарь отряда</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginTop: 10 }}>
+                {(() => {
+                  const now = new Date();
+                  const total = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+                  const shift = (new Date(now.getFullYear(), now.getMonth(), 1).getDay() + 6) % 7;
+                  return Array.from({ length: shift + total }, (_, i) => {
+                    const day = i - shift + 1;
+                    const today = day === now.getDate();
+                    return (
+                      <div key={i} style={{ height: 26, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, background: day < 1 ? "transparent" : today ? "#ffe9a8" : "#0f2236", color: today ? "#022342" : "#c9d6e2", fontWeight: today ? 700 : 400 }}>
+                        {day > 0 ? day : ""}
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
             </div>
           </aside>
         </div>
