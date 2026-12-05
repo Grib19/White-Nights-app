@@ -322,6 +322,7 @@ export function AdminPage({ viewer }: { viewer: User }) {
     <section>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Панель администратора</h2>
+        <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Пользователи и управление</div>
         <span style={{ color: colors.gray, fontSize: 13 }}>{viewer.full_name}</span>
       </div>
 
