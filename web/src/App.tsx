@@ -272,10 +272,10 @@ export function App() {
 
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Logo height={30} />
+            <Logo height={wide ? 30 : 24} />
             <div>
-              <b style={{ fontSize: 16.5 }}>СОП "Белые Ночи"</b>
-              <div style={{ fontSize: 12, color: "#8aa0b4" }}>{user.full_name} · {roleLabel(user.role)}</div>
+              <b style={{ fontSize: wide ? 16.5 : 14.5, whiteSpace: "nowrap" }}>СОП "Белые Ночи"</b>
+              <div style={{ fontSize: 11, color: "#8aa0b4", whiteSpace: "nowrap" }}>{user.full_name} · {roleLabel(user.role)}</div>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -289,7 +289,7 @@ export function App() {
             <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#ffe9a8", color: "#022342", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
               {user.full_name.trim().charAt(0).toUpperCase()}
             </div>
-            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer" }}>Выйти</button>
+            <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer", padding: wide ? "8px 14px" : "6px 10px", fontSize: wide ? 15 : 13 }}>Выйти</button>
           </div>
         </header>
 
@@ -338,7 +338,7 @@ export function App() {
 
           <div style={{ flex: 1, minWidth: 0 }}>
             {release && (
-              <div style={{ ...card, position: "fixed", right: 24, bottom: 24, maxWidth: 380, zIndex: 40, border: "1px solid #34d399", boxShadow: "0 12px 30px rgba(0,0,0,0.45)" }}>
+              <div style={{ ...card, position: "fixed", right: 12, bottom: wide ? 24 : 84, maxWidth: wide ? 380 : "calc(100% - 24px)", zIndex: 40, border: "1px solid #34d399", boxShadow: "0 12px 30px rgba(0,0,0,0.45)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
                   <div>
                     <b style={{ fontSize: 17 }}>Что нового · версия {release.version}</b>
