@@ -998,11 +998,11 @@ function BudgetChart({
   const plotH = h - padT - padB;
   const plotW = w - padL - padR;
   const bars = [
-    { label: "Доходы", value: income, color: "#60a5fa" },
+    { label: "Доходы", value: income, color: "#9fe3b0" },
     { label: "Расходы", value: expense, color: "#ff8a8a" },
-    { label: "Остаток", value: balance, color: "#34d399" },
-    { label: "Должны", value: debt, color: "#facc15" },
-    { label: "Отдали", value: paid, color: "#a78bfa" },
+    { label: "Остаток", value: balance, color: "#ffe9a8" },
+    { label: "Должны", value: debt, color: "#b9a8e8" },
+    { label: "Отдали", value: paid, color: "#8fc7e8" },
   ];
   const bw = Math.min(70, plotW / 6);
   const step = plotW / bars.length;
