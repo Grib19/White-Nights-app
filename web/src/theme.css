@@ -39,3 +39,5 @@ select {
 
 input::placeholder, textarea::placeholder { color: #9db0c1; }
 input:focus, textarea:focus, select:focus { outline: 2px solid #ffe9a8; outline-offset: 1px; }
+
+button:disabled { opacity: 0.55; cursor: default; }
