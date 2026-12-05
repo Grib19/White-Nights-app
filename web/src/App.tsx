@@ -76,6 +76,11 @@ export function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  useEffect(() => {
+    document.documentElement.style.background = "#0b1420";
+    document.body.style.background = "#0b1420";
+  }, []);
+
   const isCommittee = !!user && user.status === "approved" && COMMITTEE_ROLES.includes(user.role);
 
   async function refreshBadge() {
