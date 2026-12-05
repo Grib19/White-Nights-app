@@ -568,8 +568,8 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
   const [trYear, setTrYear] = useState(2026);
 
   useEffect(() => {
-    request("/api/profiles").then(({ status, data }) => {
-      if (status === 200) setUserCount((data.profiles ?? []).length);
+    request("/api/committee/users").then(({ status, data }) => {
+      if (status === 200) setUserCount((data.users ?? []).length);
     }).catch(() => undefined);
     request("/api/tasks").then(({ status, data }) => {
       if (status === 200) setTopTasks((data.tasks ?? []).slice(0, 3));
