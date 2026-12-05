@@ -45,7 +45,7 @@ export function App() {
   const [release, setRelease] = useState<{ id: number; version: string; title: string; notes: { text: string }[] } | null>(null);
 
   // На широком экране меню слева (как во ВКонтакте), на телефоне — полоской сверху
-  const [wide, setWide] = useState(() => window.innerWidth >= 760);
+  const [wide, setWide] = useState(() => window.innerWidth >= 1100);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     const onProfile = (e: Event) => {
@@ -71,7 +71,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onResize = () => setWide(window.innerWidth >= 760);
+    const onResize = () => setWide(window.innerWidth >= 1100);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
