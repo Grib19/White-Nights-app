@@ -186,7 +186,8 @@ function CreateAlbum({ onCreated }: { onCreated: () => void }) {
 
   return (
     <form onSubmit={submit} style={{ ...card, marginBottom: 12 }}>
-      <h3 style={{ marginTop: 0 }}>Новый альбом</h3>
+      <h3 style={{ marginTop: 0, marginBottom: 2 }}>Создание альбома</h3>
+      <div style={{ fontSize: 12, color: "#8aa0b4", marginBottom: 10 }}>Название, обложка и доступ</div>
       <label>
         Название
         <input style={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
