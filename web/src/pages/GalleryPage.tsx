@@ -39,6 +39,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [creating, setCreating] = useState(false);
+  const [yearFilter, setYearFilter] = useState("all");
 
   async function loadAlbums() {
     try {
@@ -111,8 +112,14 @@ export function GalleryPage({ viewer }: { viewer: User }) {
 
       {albums.length === 0 && <p style={{ color: "#8aa0b4" }}>Альбомов пока нет.</p>}
 
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        <button type="button" style={tabButton(yearFilter === "all")} onClick={() => setYearFilter("all")}>Все</button>
+        {[...new Set(albums.map((a) => new Date(a.created_at).getFullYear()))].sort((a, b) => b - a).map((y) => (
+          <button key={y} type="button" style={tabButton(yearFilter === String(y))} onClick={() => setYearFilter(String(y))}>{y}</button>
+        ))}
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 }}>
-        {albums.map((a) => (
+        {albums.filter((a) => yearFilter === "all" || new Date(a.created_at).getFullYear() === Number(yearFilter)).map((a) => (
           <div
             key={a.id}
             onClick={() => setOpenId(a.id)}
