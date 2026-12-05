@@ -333,7 +333,7 @@ export function App() {
 
           <div style={{ flex: 1, minWidth: 0 }}>
             {release && (
-              <div style={{ ...card, marginBottom: 12, border: "1px solid #34d399" }}>
+              <div style={{ ...card, position: "fixed", right: 24, bottom: 24, maxWidth: 380, zIndex: 40, border: "1px solid #34d399", boxShadow: "0 12px 30px rgba(0,0,0,0.45)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
                   <div>
                     <b style={{ fontSize: 17 }}>Что нового · версия {release.version}</b>
