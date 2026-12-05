@@ -1,5 +1,5 @@
 :root { color-scheme: dark; }
-html, body, #root { min-height: 100%; }
+html, body, #root { min-height: 100%; background: #0b1420; }
 body {
   margin: 0;
   background: #0b1420;
