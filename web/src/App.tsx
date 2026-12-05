@@ -535,6 +535,7 @@ export function App() {
 // Список заявок на подтверждение (только для комсостава)
 function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; onChanged: () => void; onOpenMemories: () => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
+  const [userCount, setUserCount] = useState(0);
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<"users" | "pending" | "important" | "reports" | "broadcast" | "treasury" | "memories">("users");
   const [reports, setReports] = useState<
@@ -564,6 +565,12 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
   const [memNote, setMemNote] = useState("");
   const [trMonth, setTrMonth] = useState(new Date().getMonth() + 1);
   const [trYear, setTrYear] = useState(2026);
+
+  useEffect(() => {
+    request("/api/profiles").then(({ status, data }) => {
+      if (status === 200) setUserCount((data.profiles ?? []).length);
+    }).catch(() => undefined);
+  }, []);
 
   async function load() {
     const { status, data } = await request("/api/admin/pending");
@@ -674,6 +681,24 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
     <section style={{ maxWidth: 1280 }}>
       <h2 style={{ marginTop: 0 }}>Комсостав</h2>
       <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Заявки, отчёты и управление отрядом</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 14 }}>
+        <div style={{ ...card, marginBottom: 0 }}>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>Участников</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: "#f2f6fa" }}>{userCount}</div>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>в отряде</div>
+        </div>
+        <div style={{ ...card, marginBottom: 0 }}>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>Новые заявки</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: "#ffe9a8" }}>{pending.length}</div>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>ждут решения</div>
+        </div>
+        <div style={{ ...card, marginBottom: 0 }}>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>Жалобы</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: "#f2f6fa" }}>{reports.length}</div>
+          <div style={{ fontSize: 12, color: "#8aa0b4" }}>всего</div>
+        </div>
+      </div>
+
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         {tabs.map(([key, label]) => (
           <button key={key} type="button" style={tabButton(tab === key)} onClick={() => setTab(key)}>
