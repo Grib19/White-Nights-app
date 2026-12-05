@@ -683,8 +683,17 @@ function CommitteePage({ viewer, onChanged, onOpenMemories }: { viewer: User; on
 
   return (
     <section style={{ maxWidth: 1280 }}>
-      <h2 style={{ marginTop: 0 }}>Комсостав</h2>
-      <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Заявки, отчёты и управление отрядом</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h2 style={{ marginTop: 0, marginBottom: 0 }}>Комсостав</h2>
+          <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 0" }}>Заявки, отчёты и управление отрядом</div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" style={tabButton(false)} onClick={() => setTab("broadcast")}>Рассылка</button>
+          <button type="button" style={tabButton(false)} onClick={() => setTab("treasury")}>Казна</button>
+        </div>
+      </div>
+      <div style={{ height: 14 }} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 14 }}>
         <div style={{ ...card, marginBottom: 0 }}>
           <div style={{ fontSize: 12, color: "#8aa0b4" }}>Участников</div>
