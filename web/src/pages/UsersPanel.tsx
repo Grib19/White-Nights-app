@@ -66,7 +66,7 @@ export function UsersPanel({ viewer, allowImpersonate = false }: { viewer?: User
               <b>{u.full_name}</b>
               {u.is_admin && <span style={{ color: "#34d399", fontSize: 12 }}> · админ</span>}
               <div style={{ color: colors.gray, fontSize: 13 }}>{u.email}</div>
-              <div style={{ color: colors.gray, fontSize: 13 }}>{u.status}</div>
+              <div style={{ color: colors.gray, fontSize: 12 }}>{u.status === "approved" ? "доступ открыт" : u.status === "pending" ? "ждёт подтверждения" : "заблокирован"}</div>
             </div>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
               Роль
