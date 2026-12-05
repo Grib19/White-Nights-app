@@ -12,6 +12,15 @@ const DOC_FILES: Record<string, { file: string; name: string }> = {
   ustav: { file: "/ustav-mooo-rso.pdf", name: "Устав МООО РСО.pdf" },
 };
 
+const TEAM = [
+  { name: "Роман Артемьев", role: "Командир ШСО «Молодость»", photo: "/team/p1.png" },
+  { name: "Виктория Окунева", role: "Комиссар ШСО «Молодость»", photo: "/team/p2.png" },
+  { name: "Владислав Алимпиев", role: "Мастер ШСО «Молодость»", photo: "/team/p3.png" },
+  { name: "Арина Беляева", role: "Методист ШСО «Молодость»", photo: "/team/p4.png" },
+  { name: "Максим Нестерчук", role: "Руководитель ТРО МООО РСО", photo: "/team/p5.png" },
+  { name: "Полина Дель", role: "Заместитель руководителя ТРО МООО РСО", photo: "/team/p6.png" },
+];
+
 interface DocItem {
   slug: string;
   title: string;
@@ -60,6 +69,19 @@ export function InfoPage({ viewer }: { viewer: User }) {
   if (!slug) {
     return (
       <section>
+      <div style={{ ...card, marginBottom: 12 }}>
+        <b style={{ fontSize: 17 }}>Руководство</b>
+        <div style={{ color: colors.gray, fontSize: 13, margin: "4px 0 8px" }}>Штаб: Переулок Николая Островского, 5</div>
+        {TEAM.map((p) => (
+          <div key={p.name} style={{ display: "flex", gap: 12, alignItems: "center", padding: "8px 0", borderTop: "1px solid #22364a" }}>
+            <img src={p.photo} alt="" style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+            <div>
+              <b style={{ fontSize: 14 }}>{p.name}</b>
+              <div style={{ fontSize: 12, color: colors.gray }}>{p.role}</div>
+            </div>
+          </div>
+        ))}
+      </div>
         {docs.map((d) => (
           <button
             key={d.slug}
