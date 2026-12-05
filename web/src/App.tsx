@@ -472,15 +472,15 @@ export function App() {
   }
 
   return (
-    <main style={page}>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, margin: "24px 0 8px" }}>
+    <main style={{ ...page, maxWidth: 560, paddingTop: 72 }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, margin: "0 0 8px", textAlign: "center" }}>
         <Logo height={56} />
         <div>
-          <h1 style={{ margin: 0, fontSize: 40 }}>Белые Ночи</h1>
+          <h1 style={{ margin: 0, fontSize: 34 }}>Белые Ночи</h1>
           <div style={{ color: colors.blue, fontSize: 16 }}>СОП "Белые Ночи" · вход в приложение</div>
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, margin: "16px 0" }}>
+      <div style={{ display: "flex", gap: 8, margin: "16px 0", justifyContent: "center" }}>
         <button style={tabButton(mode === "login")} onClick={() => setMode("login")} disabled={mode === "login"}>Вход</button>
         <button style={tabButton(mode === "register")} onClick={() => setMode("register")} disabled={mode === "register"}>Регистрация</button>
       </div>
