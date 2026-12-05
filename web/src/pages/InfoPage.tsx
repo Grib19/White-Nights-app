@@ -69,6 +69,8 @@ export function InfoPage({ viewer }: { viewer: User }) {
   if (!slug) {
     return (
       <section>
+      <h2>Информация</h2>
+      <div style={{ fontSize: 13, color: "#8aa0b4", margin: "4px 0 14px" }}>Документы, руководство и контакты</div>
       <div style={{ ...card, marginBottom: 12 }}>
         <b style={{ fontSize: 17 }}>Руководство</b>
         <div style={{ color: colors.gray, fontSize: 13, margin: "4px 0 8px" }}>Штаб: Переулок Николая Островского, 5</div>
