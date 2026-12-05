@@ -185,6 +185,7 @@ function CreateAlbum({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12, alignItems: "start" }}>
     <form onSubmit={submit} style={{ ...card, marginBottom: 12 }}>
       <h3 style={{ marginTop: 0, marginBottom: 2 }}>Создание альбома</h3>
       <div style={{ fontSize: 12, color: "#8aa0b4", marginBottom: 10 }}>Название, обложка и доступ</div>
@@ -213,6 +214,13 @@ function CreateAlbum({ onCreated }: { onCreated: () => void }) {
         {busy ? "Создаю…" : "Создать альбом"}
       </button>
     </form>
+      <div style={{ ...card, marginBottom: 12 }}>
+        <b style={{ fontSize: 15 }}>Предпросмотр</b>
+        <div style={{ marginTop: 10, aspectRatio: "16 / 10", borderRadius: 10, background: "#0f2236", display: "flex", alignItems: "center", justifyContent: "center", color: "#8aa0b4", fontSize: 12 }}>Обложка</div>
+        <div style={{ fontWeight: 700, marginTop: 10 }}>{title || "Название альбома"}</div>
+        <div style={{ fontSize: 12, color: "#8aa0b4", marginTop: 4 }}>0 фото · {scope === "all" ? "общий доступ" : "комсостав и прессрук"}</div>
+      </div>
+    </div>
   );
 }
 
