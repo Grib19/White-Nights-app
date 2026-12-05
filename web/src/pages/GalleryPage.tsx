@@ -111,7 +111,7 @@ export function GalleryPage({ viewer }: { viewer: User }) {
 
       {albums.length === 0 && <p style={{ color: "#8aa0b4" }}>Альбомов пока нет.</p>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 }}>
         {albums.map((a) => (
           <div
             key={a.id}
