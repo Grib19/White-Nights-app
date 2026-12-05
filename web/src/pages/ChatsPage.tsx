@@ -1717,7 +1717,7 @@ function ChatView({
               e.preventDefault();
               sendText();
             }}
-            style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 0, background: colors.navy, borderRadius: 24, padding: "4px 8px 4px 6px" }}
+            style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 0, background: "#16283a", border: "1px solid #22364a", borderRadius: 24, padding: "4px 8px 4px 6px" }}
           >
             <input
               ref={fileRef}
