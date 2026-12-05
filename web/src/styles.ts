@@ -11,10 +11,10 @@ export const colors = {
 };
 
 export const page: CSSProperties = {
-  fontFamily: "Arial, Helvetica, sans-serif",
-  maxWidth: 1100,
+  fontFamily: "Segoe UI, Arial, Helvetica, sans-serif",
+  maxWidth: 1280,
   margin: "0 auto",
-  padding: 16,
+  padding: 24,
   color: colors.white,
 };
 export const input: CSSProperties = {
@@ -41,7 +41,8 @@ export const button: CSSProperties = {
 };
 export const card: CSSProperties = {
   color: "#f5f5f5",
-  background: "#0b1420",
+  background: "#16283a",
+  border: "1px solid #22364a",
   borderRadius: 16,
   padding: 24,
   marginBottom: 12,
