@@ -286,7 +286,7 @@ export function App() {
               🔔
               <span style={{ position: "absolute", top: -2, right: -2, width: 8, height: 8, borderRadius: "50%", background: "#ff8a8a" }} />
             </div>
-            <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#ffe9a8", color: "#022342", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
+            <div style={{ display: wide ? "flex" : "none", width: 34, height: 34, borderRadius: "50%", background: "#ffe9a8", color: "#022342", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
               {user.full_name.trim().charAt(0).toUpperCase()}
             </div>
             <button onClick={logout} style={{ ...tabButton(false), cursor: "pointer", padding: wide ? "8px 14px" : "6px 10px", fontSize: wide ? 15 : 13 }}>Выйти</button>
